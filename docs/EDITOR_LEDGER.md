@@ -216,3 +216,6 @@ Saves (helper log):
 | 2026-12-16 21:37:43 | slacking/decode.py | bbed0a988f74 |
 | 2026-12-16 21:38:32 | tests/test_hardening.py (decoder equivalence test appended) | f39f088c669f |
 | 2026-12-16 21:43:29 | .github/workflows/ci.yml (macos-14 is not supported for this repository; macos-latest tried) | e4f9c845b1b2 |
+| 2026-12-16 21:43:39 | docs/EDITOR_LEDGER.md | 34b3d3abac7d |
+| 2026-12-16 21:56:14 | slacking/inference.py (truncation warning) | e7f5d04078fa |
+| 2026-12-16 21:58:03 | tests/test_hardening.py (truncation test appended) | e647457289b1 |

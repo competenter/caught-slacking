@@ -45,6 +45,7 @@ _PROB_TOLERANCE = 1e-6  # LightGBM outputs may differ from [0, 1] by float round
 # Safety limit, not a competition rule: the longest training video is 1420 s and peak memory grows by about
 # 1.3 GB per 1000 s of video, so a header claiming many hours would exhaust memory long before it finished.
 MAX_DURATION_S = 7200.0
+MIN_TRUNCATION_GAP_S = 10.0  # frames ending this long (and 5%) before the stated duration trigger a warning
 
 
 class InferenceError(Exception):
@@ -308,6 +309,12 @@ def _predict_steps(
     empty = meta["steps_without_frames"] / meta["n_steps"]
     if empty > 0.5:
         warnings.append(f"{empty:.0%} of time steps contain no frame")
+    tail = duration - meta["last_time"]
+    if tail > max(MIN_TRUNCATION_GAP_S, 0.05 * duration):
+        warnings.append(
+            f"video data ends at {meta['last_time']:.1f} s but the duration is {duration:.1f} s; the last "
+            f"{tail:.0f} s are filled from the final frame (truncated file?)"
+        )
 
     t = time.perf_counter()
     info = {"duration": duration, "host": "", "ext": Path(p).suffix.lower()}

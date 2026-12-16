@@ -443,3 +443,32 @@ def test_decoder_matches_a_per_frame_reformat_reference(tmp_path):
         assert np.array_equal(arrays["rgb"][idx], rgb[idx]), f"colour thumbnail differs at step {idx}"
         ref = dec._step_row(bufs.get(idx, []), dups.get(idx, 0), counts[idx])
         assert arrays["stats"][idx].tobytes() == ref.tobytes(), f"stats differ at step {idx}"
+
+
+# ---- truncated files: missing footage must be reported, not silently filled in ------------------------------
+
+def _write_faststart(path, seconds=30, fps=10):
+    import av
+
+    rng = np.random.default_rng(0)
+    c = av.open(str(path), "w", options={"movflags": "faststart"})  # header first, so a cut file still opens
+    s = c.add_stream("mpeg4", rate=fps)
+    s.width, s.height, s.pix_fmt, s.codec_context.gop_size = 160, 90, "yuv420p", 10
+    for _ in range(seconds * fps):
+        for p in s.encode(av.VideoFrame.from_ndarray(rng.integers(0, 255, (90, 160, 3), dtype=np.uint8), format="rgb24")):
+            c.mux(p)
+    for p in s.encode():
+        c.mux(p)
+    c.close()
+    return Path(path)
+
+
+def test_a_cut_off_file_is_flagged_as_extrapolated(tmp_path, tiny_bundle_dir):
+    full = _write_faststart(tmp_path / "full.mp4")
+    cut = tmp_path / "cut.mp4"
+    cut.write_bytes(full.read_bytes()[: len(full.read_bytes()) * 4 // 10])
+    bundle = load_bundle(tiny_bundle_dir)
+    whole, damaged = predict_video(full, bundle), predict_video(cut, bundle)
+    assert not any("data ends" in w for w in whole.warnings)
+    assert damaged.duration == pytest.approx(30.0, abs=0.1)
+    assert any("data ends at" in w and "truncated" in w for w in damaged.warnings), damaged.warnings
