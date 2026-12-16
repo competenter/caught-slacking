@@ -51,5 +51,38 @@ its keystrokes reached a browser window. The helper now verifies that VS Code is
 application before every single keystroke call and aborts otherwise. See EDITOR_LEDGER.md.
 
 ## D10. Git remote
-No GitHub remote is configured. No repository is created or pushed to until the intended one is
-confirmed.
+The repository `competenter/caught-slacking` was created as a public repository after checking that the
+authenticated account is `competenter` and that the name was free. The remote points to it, the only
+contributor is `competenter`, there are no collaborators, and commits are authored as
+`competenter <iamridhan@gmail.com>`. The GitHub-side email verification could not be confirmed from the
+command line (the token lacks the `user` scope); the commits do link to the `competenter` account on
+GitHub, so the address is attached to it. Training videos, `train.json`, caches and fold models are
+excluded by `.gitignore`; `data/folds.json` is the only file under `data/` that is committed.
+## D11. Features: drop raw appearance (app_)
+Dropping the 27 raw appearance features raised nested F1 from 0.6181 to 0.6245 on seed 0 (+0.0064,
+P 0.89, passes the +0.005 / 0.85 rule). On seeds 1 and 2 the gain was +0.0025 and +0.0027 (P 0.73 and
+0.76), which does not pass the rule on its own. Kept because it is never worse, the model is simpler,
+and the features carry content that differs between people. Recorded as a weak decision.
+## D12. Regularisation and rounds
+Fewer rounds (120), smaller trees (15 leaves) and stronger feature subsampling were all within noise of
+the starting parameters (-0.001 to -0.006 nested F1). Starting parameters kept at 200 rounds.
+## D13. Stage 2 rejected
+Video-level model plus auto-context over out-of-fold stage-1 probabilities scored 0.6169 against 0.6245
+(delta -0.0076, P 0.06). Not adopted; the final bundle is stage 1 only, and `inference.py` supports both.
+## D14. Lockbox uses
+1. Stage 1 `s1b_noapp` scored on the lockbox with fold models averaged: F1 0.4884.
+2. Stage 2 `s2_stack`: 0.4686 with ensemble input, 0.449 to 0.480 with single-fold inputs (the required
+   out-of-fold versus ensemble alignment check).
+No design choice was made from the lockbox score. The only effect was that the stage-2 gate and the
+alignment check were run. The lockbox is much lower than CV; the spread of 64-participant subsets of CV
+(5th to 95th percentile 0.395 to 0.771) says this is within sampling noise, so nothing was changed.
+## D15. No pretrained weights
+Pretrained image embeddings were not used and nothing was downloaded. The rules were not clear enough
+to assume weights are allowed, and the plan says to ask first.
+## D16. Final model trained on all labelled data
+The final bundle is five seeds of the selected stage-1 model trained on all 6,060 videos, lockbox
+included, with the post-processing configuration tuned out-of-fold. It cannot be scored on held-out data
+(everything is in training); its expected performance is the CV estimate.
+## D17. Provisional predict.py
+Because the submission contract is unpublished, `predict.py` takes a video (or a JSON batch) and prints
+segments. It will need adapting to the official interface when it appears.

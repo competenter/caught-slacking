@@ -1,0 +1,48 @@
+# Final readiness report
+
+Written from measured results only. Gate vocabulary: PASS, PASS WITH DOCUMENTED LIMITATIONS, BLOCKED,
+NOT IMPLEMENTED, NOT VERIFIED.
+
+## Summary
+
+| item | status | detail |
+|---|---|---|
+| Data and cache | PASS | 6,060 videos downloaded and decoded, 0 failures |
+| Metric reproduction | PASS | official F1 and overlap reproduced; oracle 0.98567 at 0.5 s |
+| Validation | PASS | participant-grouped lockbox plus 5 folds with 3 seeds; no participant appears on both sides |
+| Model | PASS WITH DOCUMENTED LIMITATIONS | nested CV F1 0.6245 (seeds 0 to 2 mean 0.6194); stillness baseline 0.5986 |
+| Parity target (nested OOF >= 0.60) | PASS | 0.6245, 0.6128, 0.6210 on the three seeds |
+| Goal (>= 0.66) | NOT MET | best nested CV F1 is 0.6245 |
+| Lockbox | PASS WITH DOCUMENTED LIMITATIONS | 0.4884, below CV; within the sampling spread of 64-participant subsets (5th to 95th percentile 0.395 to 0.771) |
+| Stage 2 | NOT ADOPTED | measured worse (-0.0076, P 0.06) |
+| Final bundle | PASS | 5 seeds, trained on all data, features match training exactly, valid output on 60 videos |
+| Runtime | PASS WITH DOCUMENTED LIMITATIONS | 45 times faster than real time with 8 workers on this Mac (about 35 minutes for a test set of the same size and length mix as training); the official limit is unknown |
+| Submission interface | NOT VERIFIED | the organisers have not published it; `predict.py` is provisional |
+| Submission | BLOCKED | needs the published contract and submission opening |
+| Hackatime | NOT VERIFIED | has to be checked on the participant's dashboard |
+| Repository hygiene | PASS | public repo owned by `competenter`, single contributor, no data, videos, caches or credentials in the tree |
+
+## What the score estimate means
+
+The expected pooled F1 on unseen people is about 0.62 from cross-validation, with a wide margin: the F1 of
+random 64-participant subsets of the CV predictions has a standard deviation of 0.12, and the hidden set
+has 120 people. Against the small stillness-based LightGBM (B3) the final model gains +0.0328 (95% interval +0.0134 to
++0.0564, P 1.00 over participants); against the single stillness threshold (B2) the difference is
+0.6245 against 0.5986 on seed 0, whose interval was not computed because B2 does not save per-video
+statistics. Both are small next to the person-to-person spread. The biggest error is whole videos spent in non-coding applications, which the current features
+cannot recognise.
+
+## Known limitations
+
+* Short unfocused periods under 10 s are mostly missed (F1 0.02 for 3 s or less, 0.25 for 3 to 10 s).
+* 639 positive videos get no prediction (4,357 of 6,402 missed seconds).
+* The lockbox score is much lower than CV, and two lockbox evaluations were made; the stage 2 check and
+  the alignment check were the only reasons for them.
+* The appearance-feature decision is weak (three-seed mean +0.0039).
+* No pretrained weights were used; whether they are permitted is for the participant to confirm.
+
+## Before submitting
+
+1. Read the official contract and adapt `predict.py`.
+2. Confirm that coding time is logged on the Hackatime dashboard.
+3. Re-run `python -m pytest` and a batch prediction on the target hardware.

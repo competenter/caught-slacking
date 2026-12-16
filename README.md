@@ -12,9 +12,10 @@ A gradient-boosted-tree pipeline on a 0.5 second grid, built to generalise to un
 1. **Decode once, cache features** (`slacking/decode.py`). Every video is decoded with PyAV into
    per-step thumbnails (160x90 gray, 64x36 colour) and frame-change statistics measured at the native
    frame rate, including fine 480x270 statistics so typing and cursor blinks are not rounded away.
-2. **Features** (`slacking/features.py`). Stillness runs, change statistics, appearance, features
-   relative to the same video's own content (per-video clustering, distance to the median frame) and
-   multi-scale temporal context (past, future and centred windows from 1 s to 120 s).
+2. **Features** (`slacking/features.py`). Stillness runs, change statistics, features relative to the
+   same video's own content (per-video clustering, distance to the median frame) and multi-scale temporal
+   context (past, future and centred windows from 1 s to 120 s). The raw appearance group is computed but
+   left out of the final model.
 3. **Stage 1 LightGBM** (`slacking/model_gbdt.py`), cross-entropy on the soft per-step label, weighted by
    seconds, trained with participant-grouped cross-validation.
 4. **Post-processing** (`slacking/postprocess.py`): smoothing, hysteresis thresholds, gap merging and
@@ -54,6 +55,17 @@ Training videos, `train.json` and the caches are never committed.
 
 ## Status
 
-Work in progress. The submission interface of the competition (how `predict.py` is called and what it
-must return) has not been published by the organisers yet, so the repository does not yet contain a
-final `predict.py`. Measured results are recorded in `docs/EXPERIMENT_RESULTS.md` as they are produced.
+* Nested cross-validation F1 on unseen participants: 0.6245 (three CV seeds: 0.6245, 0.6128, 0.6210),
+  against 0.5986 for a single stillness threshold. The 64-participant lockbox scored 0.4884, which is
+  within the spread expected for that few people (see `docs/EXPERIMENT_RESULTS.md`).
+* `models/` holds the final five-seed bundle trained on all labelled videos; `predict.py` runs it offline.
+* The organisers have not published how `predict.py` is called or what it must return, so the interface in
+  this repository is provisional.
+
+```bash
+python predict.py VIDEO.mp4                              # prints {"segments": [[start, end], ...]}
+python predict.py --batch in.json out.json --workers 8   # in.json: list of paths or {"id", "path"}
+```
+
+Full results, decisions and limitations: `docs/EXPERIMENT_RESULTS.md`, `docs/DECISION_LOG.md`,
+`docs/FINAL_READINESS_REPORT.md`.

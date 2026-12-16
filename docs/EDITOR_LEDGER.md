@@ -21,6 +21,15 @@ The log below is written by that helper after each successful save.
   reported immediately. The helper now refuses to send any key unless VS Code is frontmost.
 * `.gitignore`, `slacking/decode.py`, `slacking/validation.py`, `slacking/postprocess.py` and some tests
   were replaced wholesale (select all, paste) when revised; they are listed as "modified" below.
+* `runs/`, `models/` and `data/` contents are program output (training, feature building), not authored
+  text. `models/bundle.json` and the LightGBM model files were written by `scripts/train_final.py`.
+* Some revisions of existing files were prepared by piping the old file through `sed` or a short
+  `python3` snippet into `pbcopy` (for example correcting a sentence in a document, or keeping decisions
+  D1 to D9 of the decision log unchanged while replacing D10 and adding D11 to D17). The changed text
+  still reached the file only by being pasted into the VS Code editor and saved with Cmd+S; the shell
+  never wrote the file.
+* The helper's own log has no line for the save of this ledger file; the last line below is the save
+  before it.
 
 ## Log
 
@@ -58,4 +67,38 @@ The log below is written by that helper after each successful save.
 2026-12-16 14:04:38 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/DATASET_AUDIT.md sha=ee5d7e7999f6
 2026-12-16 14:04:58 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/VALIDATION_STRATEGY.md sha=69e401cb8f86
 2026-12-16 14:05:42 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/DECISION_LOG.md sha=c3d325326f54
+2026-12-16 14:06:03 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/EDITOR_LEDGER.md sha=82f1667e99ac
+2026-12-16 14:06:43 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/scripts/baselines.py sha=f9257e8a8af0
+2026-12-16 14:07:58 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/README.md sha=eee2bc07c163
+2026-12-16 14:08:49 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/slacking/stacking.py sha=33bf0639277b
+2026-12-16 14:09:32 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/slacking/model_gbdt.py sha=a45e5c438305
+2026-12-16 14:09:38 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/scripts/train_cv.py sha=346679ed8a4a
+2026-12-16 14:10:27 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/scripts/train_stack.py sha=4b40d5cb003b
+2026-12-16 14:10:58 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/slacking/dataset.py sha=abb7464037e9
+2026-12-16 14:11:37 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/slacking/inference.py sha=c6c5ad4dff3a
+2026-12-16 14:11:57 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/predict.py sha=8fd6b1a0760e
+2026-12-16 14:30:19 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/scripts/train_stack.py sha=39ea3c05e58e
+2026-12-16 14:36:01 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/.gitignore sha=4e75be7ff222
+2026-12-16 14:37:04 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/COMPETITION_ANALYSIS.md sha=215ad6d94613
+2026-12-16 14:37:24 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/MODEL_ARCHITECTURE.md sha=9fac18b0fcc0
+2026-12-16 15:32:38 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/scripts/compare_runs.py sha=40ca9d63644d
+2026-12-16 15:33:02 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/scripts/compare_runs.py sha=3a64f38daf54
+2026-12-16 15:43:38 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/scripts/contact_sheet.py sha=9a5e2cc2c983
+2026-12-16 15:54:26 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/scripts/train_final.py sha=252ef451bb70
+2026-12-16 16:01:03 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/predict.py sha=085215ec27e6
+2026-12-16 16:03:43 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/EXPERIMENT_RESULTS.md sha=7f08d67c0acb
+2026-12-16 16:04:03 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/IMPLEMENTATION_ROADMAP.md sha=c53d048137a6
+2026-12-16 16:04:24 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/EXPERIMENT_RESULTS.md sha=12bb6167f236
+2026-12-16 16:05:06 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/MODEL_RESEARCH.md sha=88f04c6ba375
+2026-12-16 16:05:25 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/IMPLEMENTATION_HANDOFF.md sha=5f60b8aaade5
+2026-12-16 16:05:39 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/MODEL_RESEARCH.md sha=ac325c04449d
+2026-12-16 16:05:45 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/IMPLEMENTATION_HANDOFF.md sha=96aba215d238
+2026-12-16 16:05:57 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/MODEL_RESEARCH.md sha=d70e2f059534
+2026-12-16 16:06:17 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/MODEL_RESEARCH.md sha=f6c7cbc76038
+2026-12-16 16:06:23 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/DECISION_LOG.md sha=821950a8c4b3
+2026-12-16 16:06:43 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/DECISION_LOG.md sha=27b63b13f0ff
+2026-12-16 16:07:02 created (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/FINAL_READINESS_REPORT.md sha=95c2fdbf5146
+2026-12-16 16:07:23 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/FINAL_READINESS_REPORT.md sha=9ab5907e4171
+2026-12-16 16:07:29 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/README.md sha=b01ccbb50033
+2026-12-16 16:07:41 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/FINAL_READINESS_REPORT.md sha=c7a5356360ee
 ```
