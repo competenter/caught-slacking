@@ -71,10 +71,13 @@ def main() -> None:
     # ---- video-level model ----------------------------------------------------------------------
     vid_cols = data.columns(only_prefix=("vid_", "meta_"))
     vid_names = [data.names[c] for c in vid_cols]
+
     def vid_feats(i):
         return np.asarray(data.X[data.offsets[i]:data.offsets[i + 1]][:, vid_cols])[:1]  # constant per video
+
     durations = [r["duration"] for r in data.records]
-    pos_frac = np.array([sum(e - s for s, e in r["segments"]) / r["duration"] for r in data.records])
+    # segments can extend past the end of a video, so clip the fraction into [0, 1]
+    pos_frac = np.clip(np.array([sum(e - s for s, e in r["segments"]) / r["duration"] for r in data.records]), 0, 1)
 
     def table_for(idx, probs):
         return video_table([probs[i] for i in idx], [vid_feats(i) for i in idx], vid_names, [durations[i] for i in idx])
@@ -152,24 +155,32 @@ def main() -> None:
             single = np.zeros(len(data.y), np.float32)
             single[lock_rows] = lock_folds[f]
             report[f"stage2_lockbox_f1_single_fold{f}_input"] = lock_score(data.split(single))
-        w_cv, w_lock = data.w[np.concatenate([np.arange(data.offsets[i], data.offsets[i + 1]) for i in cv_idx])], data.w[lock_rows]
+        w_cv = data.w[np.concatenate([np.arange(data.offsets[i], data.offsets[i + 1]) for i in cv_idx])]
+        w_lock = data.w[lock_rows]
         qs = (0.5, 0.9, 0.99, 0.999)
+
         def wq(p, w):
-            o = np.argsort(p); c = np.cumsum(w[o]) / w.sum()
-            return [float(p[o][np.searchsorted(c, q)]) for q in qs]
-        p_cv = np.concatenate([p1[i] for i in cv_idx]); p_l = np.concatenate([p1_lock[i] for i in lock_idx])
+            o = np.argsort(p)
+            c = np.cumsum(w[o]) / w.sum()
+            return [float(p[o][min(np.searchsorted(c, q), len(p) - 1)]) for q in qs]
+
+        p_cv = np.concatenate([p1[i] for i in cv_idx])
+        p_l = np.concatenate([p1_lock[i] for i in lock_idx])
         report["time_weighted_quantiles"] = {"quantiles": qs, "oof_cv": wq(p_cv, w_cv), "ensemble_lockbox": wq(p_l, w_lock)}
-        report["time_weighted_mean_prob"] = {"oof_cv": float((p_cv * w_cv).sum() / w_cv.sum()), "ensemble_lockbox": float((p_l * w_lock).sum() / w_lock.sum())}
+        report["time_weighted_mean_prob"] = {"oof_cv": float((p_cv * w_cv).sum() / w_cv.sum()),
+                                             "ensemble_lockbox": float((p_l * w_lock).sum() / w_lock.sum())}
         metrics["alignment_check"] = report
         metrics["stage1_lockbox_f1_same_cfg"] = pooled(video_stats([p1_lock[i] for i in lock_idx], lvideos, cfg2))
 
     run = ROOT / "runs" / f"{time.strftime('%Y%m%d_%H%M%S')}_{args.exp}"
     run.mkdir(parents=True)
     (run / "config.json").write_text(json.dumps({"exp": args.exp, "description": args.description, "parent": args.stage1,
-                                                 "args": vars(args), "stage2_features": names2, "decision": "PENDING"}, indent=1, default=str))
+                                                 "args": vars(args), "stage2_features": names2, "stage2_orig_features": orig_names,
+                                                 "video_features": vid_names, "decision": "PENDING"}, indent=1, default=str))
     (run / "metrics.json").write_text(json.dumps(metrics, indent=1, default=float))
     (run / "importance.json").write_text(json.dumps(importance_table(boosters2, names2)[:60], indent=1))
-    ns = np.zeros((data.n_videos, 2)); ns[cv_idx] = nest2["stats"]
+    ns = np.zeros((data.n_videos, 2))
+    ns[cv_idx] = nest2["stats"]
     np.save(run / "nested_stats.npy", ns)
     for k, b in enumerate(boosters2):
         b.save_model(str(run / f"stage2_fold{k}.txt"))
@@ -177,7 +188,8 @@ def main() -> None:
         b.save_model(str(run / f"video_fold{k}.txt"))
     with open(ROOT / "runs" / "ledger.jsonl", "a") as fh:
         fh.write(json.dumps({"run": run.name, "exp": args.exp, "parent": args.stage1, "nested_f1": nest2["nested_f1"],
-                             "tuned_f1": tuned2, "lockbox_f1": metrics.get("alignment_check", {}).get("stage2_lockbox_f1_ensemble_input")}) + "\n")
+                             "tuned_f1": tuned2,
+                             "lockbox_f1": metrics.get("alignment_check", {}).get("stage2_lockbox_f1_ensemble_input")}) + "\n")
     print(json.dumps(metrics, indent=1, default=float))
     print("run saved to", run)
 

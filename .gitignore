@@ -14,9 +14,14 @@ data/*
 *.npz
 *.parquet
 
-# Experiment outputs (the ledger and small metrics are committed; OOF arrays are not)
+# Experiment outputs: the ledger, configs, metrics and importances are committed;
+# large per-run arrays and fold models are not (final models go to models/)
 runs/*/oof*.npy
 runs/*/*.npz
+runs/*/*.npy
+runs/*/fold*.txt
+runs/*/stage2_fold*.txt
+runs/*/video_fold*.txt
 
 # OS / editor
 .DS_Store
