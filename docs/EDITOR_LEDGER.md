@@ -30,6 +30,18 @@ The log below is written by that helper after each successful save.
   never wrote the file.
 * The helper's own log has no line for the save of this ledger file; the last line below is the save
   before it.
+* Stage 10: a scratch copy of a module was copied into `slacking/` by a shell `cp` while drafting
+  (`features_vst.py.scratch_test`) and deleted within a minute; it was never committed. Empty placeholder files
+  are created by the helper (`: > file`) before the paste, as in earlier stages. Directories (`scripts/stage10`)
+  were made with `mkdir`. `runs/`, `data/` and `runs/ledger.jsonl` are program output.
+* Stage 10: another desktop application (running an unrelated task) repeatedly took keyboard focus. A paste into
+  `slacking/features_idle.py` once ended with the file still empty and no abort message; two earlier attempts
+  aborted before typing. Whether any of those keystrokes reached the other application is unknown. The helper now
+  checks the frontmost application and the active tab in the same osascript call as every keystroke, retries
+  opening the file, and compares the saved file with the clipboard.
+* Stage 10 saves are logged below under "Stage 10" (the first two lines remove stray trailing characters that an
+  earlier session left in `scripts/train_final.py` and `docs/MODEL_ARCHITECTURE.md`; the saved diff showed nothing
+  else had changed).
 
 ## Log
 
@@ -101,4 +113,25 @@ The log below is written by that helper after each successful save.
 2026-12-16 16:07:23 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/FINAL_READINESS_REPORT.md sha=9ab5907e4171
 2026-12-16 16:07:29 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/README.md sha=b01ccbb50033
 2026-12-16 16:07:41 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/FINAL_READINESS_REPORT.md sha=c7a5356360ee
+# Stage 10
+2026-12-16 17:49:48 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/scripts/train_final.py sha=6c4877fefe4c
+2026-12-16 17:49:54 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/MODEL_ARCHITECTURE.md sha=60189c95f588
+2026-12-16 17:54:32 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/STAGE10_ERROR_ANALYSIS.md sha=a2c01373b3cc
+2026-12-16 17:54:47 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/docs/STAGE10_ERROR_ANALYSIS.md sha=024b08dd2bec
+2026-12-16 17:57:37 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/slacking/features_vst.py sha=d16de0b72518
+2026-12-16 17:57:56 modified (VS Code GUI: paste+Cmd+S) /Users/pingu/Desktop/haggle week 2/scripts/build_vst.py sha=9675eb471356
+2026-12-16 18:29:03 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/slacking/features_idle.py sha=c3313fd82725
+2026-12-16 18:29:11 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/scripts/build_vst.py sha=d1ab2bc2d5ba
+2026-12-16 18:32:57 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/scripts/stage10/harness.py sha=eb50af84f454
+2026-12-16 18:33:04 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/scripts/stage10/compare.py sha=6bed84dc333d
+2026-12-16 18:33:11 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/scripts/stage10/experiments.py sha=9016d94a21b7
+2026-12-16 18:33:18 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/scripts/stage10/error_analysis.py sha=f0bed45ce0cf
+2026-12-16 18:33:25 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/scripts/stage10/audit.py sha=0f53ecb527c2
+2026-12-16 18:36:21 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/docs/STAGE10_EXPERIMENT_PLAN.md sha=f7ee45a102cc
+2026-12-16 18:36:28 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/docs/STAGE10_EXPERIMENT_RESULTS.md sha=3e7a1fea7756
+2026-12-16 18:36:35 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/docs/STAGE10_MODEL_SELECTION.md sha=2d0101149ad1
+2026-12-16 18:36:42 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/docs/STAGE10_SUBMISSION_READINESS.md sha=ed5f459f2e93
+2026-12-16 18:36:49 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/docs/EXPERIMENT_RESULTS.md sha=42dbe59d983b
+2026-12-16 18:36:56 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/docs/FINAL_READINESS_REPORT.md sha=de211d38ad79
+2026-12-16 18:37:03 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/docs/DECISION_LOG.md sha=a99609dd93ed
 ```

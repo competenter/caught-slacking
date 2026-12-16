@@ -15,11 +15,13 @@ NOT IMPLEMENTED, NOT VERIFIED.
 | Goal (>= 0.66) | NOT MET | best nested CV F1 is 0.6245 |
 | Lockbox | PASS WITH DOCUMENTED LIMITATIONS | 0.4884, below CV; within the sampling spread of 64-participant subsets (5th to 95th percentile 0.395 to 0.771) |
 | Stage 2 | NOT ADOPTED | measured worse (-0.0076, P 0.06) |
+| Stage 10 audit | PASS | saved results and the champion bundle reproduce exactly; inference matches training features (STAGE10_EXPERIMENT_RESULTS.md) |
+| Stage 10 experiments | NO CHANGE | six experiments, none beats the champion by the adoption rule; the model is unchanged |
 | Final bundle | PASS | 5 seeds, trained on all data, features match training exactly, valid output on 60 videos |
 | Runtime | PASS WITH DOCUMENTED LIMITATIONS | 45 times faster than real time with 8 workers on this Mac (about 35 minutes for a test set of the same size and length mix as training); the official limit is unknown |
-| Submission interface | NOT VERIFIED | the organisers have not published it; `predict.py` is provisional |
+| Submission interface | NOT VERIFIED | the organisers have not published it (checked again on 2026-12-16); `predict.py` is provisional |
 | Submission | BLOCKED | needs the published contract and submission opening |
-| Hackatime | NOT VERIFIED | has to be checked on the participant's dashboard |
+| Hackatime | PASS WITH LIMITATIONS | `wakatime-cli --today` rose from 1h 43m to 1h 59m during Stage 10; per-project recognition not seen on the dashboard; much of the editing was automated pastes (STAGE10_SUBMISSION_READINESS.md) |
 | Repository hygiene | PASS | public repo owned by `competenter`, single contributor, no data, videos, caches or credentials in the tree |
 
 ## What the score estimate means
@@ -46,3 +48,11 @@ cannot recognise.
 1. Read the official contract and adapt `predict.py`.
 2. Confirm that coding time is logged on the Hackatime dashboard.
 3. Re-run `python -m pytest` and a batch prediction on the target hardware.
+
+## Stage 10 additions
+
+* Measured decode share of inference time is 98%; the model and features take under 2%.
+* The largest remaining error is active-screen time in non-coding applications, which is partly inconsistently
+  labelled; none of the tested changes improved the model (STAGE10_EXPERIMENT_RESULTS.md).
+* See STAGE10_MODEL_SELECTION.md and STAGE10_SUBMISSION_READINESS.md.
+

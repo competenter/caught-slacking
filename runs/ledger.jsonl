@@ -13,3 +13,11 @@
 {"run": "20261216_155039_seed2_all", "exp": "seed2_all", "parent": "s1b_noapp", "git_sha": "eb11642", "nested_f1": 0.6183370882620345, "tuned_f1": 0.6213075598368036, "lockbox_f1": null}
 {"run": "20261216_155214_seed1_noapp", "exp": "seed1_noapp", "parent": "s1b_noapp", "git_sha": "eb11642", "nested_f1": 0.6127874996221001, "tuned_f1": 0.6205116456650612, "lockbox_f1": null}
 {"run": "20261216_155340_seed2_noapp", "exp": "seed2_noapp", "parent": "s1b_noapp", "git_sha": "eb11642", "nested_f1": 0.621045166618611, "tuned_f1": 0.6221095752736692, "lockbox_f1": null}
+{"run": "20261216_175947_e2_vst_seed0", "exp": "e2_vst_seed0", "parent": "s1b_noapp", "git_sha": "67a6f25", "nested_f1": 0.6207600192883168, "tuned_f1": 0.6263013027903239, "lockbox_f1": null}
+{"run": "20261216_180114_e2_vst_seed1", "exp": "e2_vst_seed1", "parent": "s1b_noapp", "git_sha": "67a6f25", "nested_f1": 0.6126624009531181, "tuned_f1": 0.6181749645462228, "lockbox_f1": null}
+{"run": "20261216_180251_e2_vst_seed2", "exp": "e2_vst_seed2", "parent": "s1b_noapp", "git_sha": "67a6f25", "nested_f1": 0.6197931189843234, "tuned_f1": 0.6208522211701616, "lockbox_f1": null}
+{"run": "20261216_180722_e3_idle_seed0", "exp": "e3_idle_seed0", "parent": "s1b_noapp", "git_sha": "67a6f25", "nested_f1": 0.620312755405469, "tuned_f1": 0.6272725907012514, "lockbox_f1": null}
+{"run": "20261216_181004_e3_idle_seed1", "exp": "e3_idle_seed1", "parent": "s1b_noapp", "git_sha": "67a6f25", "nested_f1": 0.6125632720321896, "tuned_f1": 0.6162273329240591, "lockbox_f1": null}
+{"run": "20261216_181007_e3_idle_seed1", "exp": "e3_idle_seed1", "parent": "s1b_noapp", "git_sha": "67a6f25", "nested_f1": 0.6125632720321896, "tuned_f1": 0.6162273329240591, "lockbox_f1": null}
+{"run": "20261216_181157_e3_idle_seed2", "exp": "e3_idle_seed2", "parent": "s1b_noapp", "git_sha": "67a6f25", "nested_f1": 0.628424349783104, "tuned_f1": 0.6287501790360711, "lockbox_f1": null}
+{"run": "20261216_181257_e3_idle_seed2", "exp": "e3_idle_seed2", "parent": "s1b_noapp", "git_sha": "67a6f25", "nested_f1": 0.628424349783104, "tuned_f1": 0.6287501790360711, "lockbox_f1": null}

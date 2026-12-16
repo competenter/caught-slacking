@@ -88,3 +88,14 @@ features reproduce the stored training features exactly (max difference 0.0 on s
 `predict.py` on 60 random videos (3,312 s of video): 251 s with one process, 74 s with 8 workers,
 identical output, no invalid or overlapping intervals. The F1 of this bundle on those videos is not
 reported because it was trained on them.
+
+## Stage 10 (all details in STAGE10_EXPERIMENT_RESULTS.md)
+
+The saved results reproduce exactly (nested F1 0.6245, 0.6128, 0.6210; a retrain of seed 0 matches the original
+out-of-fold probabilities to 0.0). Error analysis (STAGE10_ERROR_ANALYSIS.md): 36% of unfocused seconds occur
+while the screen is changing and the model finds 4% of them; 639 positive videos get no prediction. Six
+experiments on all three CV seeds, none adopted: post-processing with whole-video rule and boundary shifts
+(+0.0003), 28 video-relative state features (-0.0017), 26 stillness-structure features (+0.0010), three training
+weightings (+0.0016, -0.0031, -0.0036), ensembles with existing runs (best +0.0023), and a video-level classifier
+diagnostic (correlation 0.529 against 0.594). The champion is unchanged.
+

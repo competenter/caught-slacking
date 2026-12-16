@@ -86,3 +86,25 @@ included, with the post-processing configuration tuned out-of-fold. It cannot be
 ## D17. Provisional predict.py
 Because the submission contract is unpublished, `predict.py` takes a video (or a JSON batch) and prints
 segments. It will need adapting to the official interface when it appears.
+## D18. Stage 10 audit
+Saved nested F1 recomputed exactly; a retrain of CV seed 0 reproduced the out-of-fold probabilities with
+difference 0.0; bundle, folds and inference parity verified. No evidence of leakage or of a seed effect beyond
+the stated differences between CV seeds.
+## D19. Stage 10 experiments rejected
+E1 post-processing (+0.0003), E2 video-relative state features (-0.0017), E3 stillness structure (+0.0010),
+E4 training weights (+0.0016, -0.0031, -0.0036), E5 ensembles (best +0.0023). None meets +0.005 with
+P of at least 0.85 and no seed worse. The champion stays. Feature groups `vst_` and `idl_` remain in the
+repository (`slacking/features_vst.py`, `slacking/features_idle.py`, feature sets fe2 and fe3) but are not used.
+## D20. No video-level model
+The video-level classifier diagnostic correlated 0.529 with the unfocused fraction against 0.594 for the mean
+stage-1 probability, so the plan's condition for building one was not met.
+## D21. Pretrained weights still excluded
+The recorded rule forbids them and no organiser reply exists; a question is drafted in
+STAGE10_SUBMISSION_READINESS.md and was not sent.
+## D22. Editing incident
+A scratch copy of a module was copied into `slacking/` by a shell command during development and removed within
+a minute (see EDITOR_LEDGER.md). Another application (a different desktop application, running an unrelated task) took
+keyboard focus several times; the paste helper now checks that VS Code is frontmost and the right tab is active
+inside the same call as every keystroke, and aborted instead of typing when it was not. Whether any earlier
+keystroke reached the other application cannot be excluded; the participant should look at that application.
+
