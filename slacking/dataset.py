@@ -14,6 +14,10 @@ from .validation import assignments, load_folds
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# Features that exist in the matrix but cannot be assumed at inference time (the video URL / host is
+# not guaranteed to be given to predict.py), so no model may use them.
+NEVER_USE_PREFIXES = ("meta_host",)
+
 
 @dataclass
 class Data:
@@ -53,8 +57,10 @@ class Data:
         return [values[self.offsets[i]:self.offsets[i + 1]] for i in range(self.n_videos)]
 
     def columns(self, only_prefix: tuple[str, ...] = (), drop_prefix: tuple[str, ...] = ()) -> np.ndarray:
+        """Indices of usable feature columns (never includes NEVER_USE_PREFIXES)."""
+        drop = tuple(drop_prefix) + NEVER_USE_PREFIXES
         keep = [i for i, n in enumerate(self.names)
-                if (not only_prefix or n.startswith(only_prefix)) and not n.startswith(drop_prefix or ("\0",))]
+                if (not only_prefix or n.startswith(only_prefix)) and not n.startswith(drop)]
         return np.array(keep)
 
 

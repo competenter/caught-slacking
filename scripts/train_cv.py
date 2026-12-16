@@ -5,8 +5,8 @@ Example:
   python scripts/train_cv.py --exp s1_all --rounds 400 --description "all features" --parent b3_basic
 
 A run directory runs/<timestamp>_<exp>/ is written with config, metrics, per-video stats, feature
-importance, OOF probabilities (git-ignored) and a decision field to be filled in after review.
-The protected lockbox is only scored with --lockbox (designated decision gates).
+importance, fold models, OOF probabilities (git-ignored) and a decision field to be filled in after
+review.  The protected lockbox is only scored with --lockbox (designated decision gates).
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT))
 from slacking.dataset import load_data  # noqa: E402
 from slacking.evaluate import diagnostics, nested_f1, pooled, video_stats  # noqa: E402
 from slacking.model_gbdt import cv_oof, importance_table  # noqa: E402
-from slacking.postprocess import PostCfg, search  # noqa: E402
+from slacking.postprocess import search  # noqa: E402
 
 
 def git_sha() -> str:
@@ -58,13 +58,12 @@ def main() -> None:
     rfold = data.row_fold(args.cv_seed)
     cached = data.cached
     print(f"{cached.sum()}/{data.n_videos} videos cached; {len(cols)} features; rounds={args.rounds}", flush=True)
-    rfold = np.where(cached[data.video_of_row], rfold, -2)  # -2: not available, never used
+    rfold = np.where(cached[data.video_of_row], rfold, -1)  # uncached videos have no rows anyway
 
     X = np.ascontiguousarray(data.X[:, cols])
     lock_rows = np.flatnonzero(rfold == -1) if args.lockbox else None
     t0 = time.time()
-    oof, boosters, curves, lock_pred = cv_oof(X, data.y, data.w, np.where(rfold == -2, -1, rfold),
-                                              json.loads(args.params), args.rounds, lock_rows)
+    oof, boosters, curves, lock_folds = cv_oof(X, data.y, data.w, rfold, json.loads(args.params), args.rounds, lock_rows)
     print(f"CV trained in {time.time() - t0:.0f}s", flush=True)
 
     probs = data.split(np.nan_to_num(oof, nan=0.0))
@@ -81,6 +80,8 @@ def main() -> None:
 
     stats = np.zeros((data.n_videos, 2))
     stats[sel_idx] = video_stats(sel_probs, sel_videos, cfg)
+    nested_stats = np.zeros((data.n_videos, 2))
+    nested_stats[sel_idx] = nested["stats"]
     metrics = {
         "nested_f1": nested["nested_f1"], "tuned_f1_in_sample": tuned_f1, "per_fold_f1_nested": nested["per_fold_f1"],
         "post_cfg": asdict(cfg), "fold_chosen_cfgs": nested["chosen"], "diagnostics": diag,
@@ -90,21 +91,27 @@ def main() -> None:
     if args.lockbox:
         lock_vids = [i for i in range(data.n_videos) if cached[i] and vfold[i] == -1]
         lp = np.zeros(len(data.y), np.float32)
-        lp[lock_rows] = lock_pred
+        lp[lock_rows] = lock_folds.mean(axis=0)
         lprobs = data.split(lp)
         metrics["lockbox_f1"] = pooled(video_stats([lprobs[i] for i in lock_vids], [data.records[i] for i in lock_vids], cfg))
 
     run = ROOT / "runs" / f"{time.strftime('%Y%m%d_%H%M%S')}_{args.exp}"
     run.mkdir(parents=True)
     config = {"exp": args.exp, "description": args.description, "parent": args.parent, "git_sha": git_sha(),
-              "features": args.features, "n_features": len(cols), "only_prefix": args.only_prefix,
-              "drop_prefix": args.drop_prefix, "rounds": args.rounds, "cv_seed": args.cv_seed,
-              "params": json.loads(args.params), "decision": "PENDING"}
+              "features": args.features, "n_features": len(cols), "feature_names": names,
+              "only_prefix": args.only_prefix, "drop_prefix": args.drop_prefix, "rounds": args.rounds,
+              "cv_seed": args.cv_seed, "params": json.loads(args.params), "decision": "PENDING"}
     (run / "config.json").write_text(json.dumps(config, indent=1))
     (run / "metrics.json").write_text(json.dumps(metrics, indent=1, default=float))
     (run / "importance.json").write_text(json.dumps(importance_table(boosters, names)[:80], indent=1))
     np.save(run / "oof.npy", oof)
     np.save(run / "video_stats.npy", stats)
+    np.save(run / "nested_stats.npy", nested_stats)
+    for k, b in enumerate(boosters):
+        b.save_model(str(run / f"fold{k}.txt"))
+    if args.lockbox:
+        np.save(run / "oof_lock_rows.npy", lock_rows)
+        np.save(run / "oof_lock_folds.npy", lock_folds)
     with open(ROOT / "runs" / "ledger.jsonl", "a") as fh:
         fh.write(json.dumps({"run": run.name, "exp": args.exp, "parent": args.parent, "git_sha": config["git_sha"],
                              "nested_f1": nested["nested_f1"], "tuned_f1": tuned_f1,

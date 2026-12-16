@@ -47,12 +47,13 @@ def cv_oof(
 ):
     """Train one model per fold on the other folds (lockbox rows, fold -1, are never trained on).
 
-    Returns (oof, boosters, curves, extra) where oof[i] is the prediction of the model that never saw
-    row i's participant, and extra is the fold-averaged prediction on `predict_rows` (e.g. lockbox).
+    Returns (oof, boosters, curves, extra): oof[i] is the prediction of the model that never saw row
+    i's participant; extra is an array [n_folds, len(predict_rows)] with each fold model's prediction
+    on `predict_rows` (e.g. the lockbox), or None.
     """
     folds = sorted(set(row_fold.tolist()) - {-1})
     oof = np.full(len(y), np.nan, np.float32)
-    extra = None if predict_rows is None else np.zeros(len(predict_rows), np.float64)
+    extra = None if predict_rows is None else []
     boosters, curves = [], []
     for k in folds:
         tr = np.flatnonzero((row_fold != k) & (row_fold != -1))
@@ -60,12 +61,12 @@ def cv_oof(
         booster, curve = fit(X[tr], y[tr], w[tr], params, rounds, valid=(X[te], y[te], w[te]))
         oof[te] = booster.predict(X[te])
         if extra is not None:
-            extra += booster.predict(X[predict_rows]) / len(folds)
+            extra.append(booster.predict(X[predict_rows]))
         boosters.append(booster)
         curves.append(curve["valid_0"]["cross_entropy"])
         log(f"fold {k}: train rows {len(tr)}, held-out rows {len(te)}, "
             f"valid xent {curves[-1][-1]:.5f} (best {min(curves[-1]):.5f} @ {int(np.argmin(curves[-1])) + 1})")
-    return oof, boosters, curves, extra
+    return oof, boosters, curves, (None if extra is None else np.stack(extra))
 
 
 def importance_table(boosters: list, names: list[str]) -> list[tuple[str, float]]:
