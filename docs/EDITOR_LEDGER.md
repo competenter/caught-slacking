@@ -183,3 +183,30 @@ The log below is written by that helper after each successful save.
 * Earlier Stage 11 saves of `tests/test_inference.py` (19:41:17 and 19:43:41) show an edit of one test after a
   mutation check found it too weak; `predict.py` was saved twice (19:34:34 and 19:40:49) after a test found that an
   empty path string was accepted.
+
+## Stage 12 (deep engineering assurance)
+
+Incidents, in the order they happened:
+
+* A first draft of the Stage 12 changes was written to a scratch copy of the repository by terminal scripts.
+  That was a breach of the workflow above; it was stopped, never copied into the repository, and is not
+  counted as repository work. The repository stayed clean (`git status` empty, HEAD equal to origin/main).
+  The changes were then re-entered through VS Code. The scratchpad is used only to stage clipboard content.
+* The first paste attempt of `slacking/inference.py` changed nothing: the window title matched, but keyboard
+  focus was in the Claude Code panel (another editor group), so Cmd+A / Cmd+V did not reach the editor. The
+  byte comparison caught it (11359 bytes on disk against 16531 staged). The helper now moves focus into the
+  editor group through the Command Palette ("View: Focus Active Editor Group") before pasting.
+* `tests/test_hardening.py` was created in VS Code (Cmd+N, then Cmd+S and the Save dialog, name and folder
+  chosen in the dialog) before being filled by paste. That creation has no helper log line. The first
+  attempt to type a full path into the dialog dropped the folder part and was not confirmed; the dialog was
+  corrected before saving.
+* These saves are produced by automation driving the editor. They are not the author typing; see
+  docs/STAGE11_SUBMISSION_READINESS.md.
+
+Saves (helper log):
+
+| time | file | sha (first 12) |
+|---|---|---|
+| 2026-12-16 21:26:54 | slacking/inference.py | 7a92832bf787 |
+| 2026-12-16 21:27:08 | predict.py | 1a16b3cbb50a |
+| 2026-12-16 21:28:24 | tests/test_hardening.py | 41419e2f6854 |

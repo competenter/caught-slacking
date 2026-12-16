@@ -19,10 +19,12 @@ Failures are typed so callers can tell a bad video from a broken installation:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
 import time
+from functools import lru_cache
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,7 +32,7 @@ import av
 import lightgbm as lgb
 import numpy as np
 
-from .decode import decode_video
+from .decode import STAT_NAMES, decode_video
 from .features import FEATURE_VERSION, build_features
 from .labels import n_steps
 from .metric import clean_segments
@@ -40,6 +42,9 @@ from .stacking import stage2_matrix, video_table
 log = logging.getLogger("slacking.inference")
 
 _PROB_TOLERANCE = 1e-6  # LightGBM outputs may differ from [0, 1] by float rounding only
+# Safety limit, not a competition rule: the longest training video is 1420 s and peak memory grows by about
+# 1.3 GB per 1000 s of video, so a header claiming many hours would exhaust memory long before it finished.
+MAX_DURATION_S = 7200.0
 
 
 class InferenceError(Exception):
@@ -85,6 +90,93 @@ _REQUIRED_META = ("feature_version", "stage1_features", "post_cfg")
 _STAGE2_META = ("video_features", "stage2_orig_features")
 
 
+def _check_number(name: str, v, lo: float, hi: float = math.inf, *, lo_open: bool = False) -> None:
+    ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    if ok:
+        ok = (v > lo if lo_open else v >= lo) and v <= hi
+    if not ok:
+        raise ModelError(f"post_cfg.{name} = {v!r} is not a finite number in {'(' if lo_open else '['}{lo}, {hi}]")
+
+
+def _validate_post_cfg(cfg) -> PostCfg:
+    """Build the post-processing configuration, rejecting wrong types and out-of-range values."""
+    if not isinstance(cfg, dict):
+        raise ModelError("post_cfg must be a JSON object")
+    try:
+        post = PostCfg(**cfg)
+    except TypeError as exc:
+        raise ModelError(f"post_cfg does not match PostCfg: {exc}") from exc
+    if isinstance(post.smooth, bool) or not isinstance(post.smooth, int) or post.smooth < 1:
+        raise ModelError(f"post_cfg.smooth = {post.smooth!r} must be an integer >= 1")
+    _check_number("high", post.high, 0.0, 1.0, lo_open=True)
+    _check_number("low_ratio", post.low_ratio, 0.0, 1.0, lo_open=True)
+    _check_number("gap", post.gap, 0.0)
+    _check_number("min_len", post.min_len, 0.0)
+    _check_number("start_shift", post.start_shift, -math.inf)
+    _check_number("end_shift", post.end_shift, -math.inf)
+    _check_number("whole_thr", post.whole_thr, 0.0, lo_open=True)
+    return post
+
+
+@lru_cache(maxsize=1)
+def known_feature_names() -> frozenset[str]:
+    """Names of every feature this code produces (found by running it on one blank step)."""
+    arrays = {"gray": np.zeros((1, 90, 160), np.uint8), "rgb": np.zeros((1, 36, 64, 3), np.uint8),
+              "stats": np.zeros((1, len(STAT_NAMES)), np.float32)}
+    meta = {"avg_fps": 10.0, "width": 160, "height": 90, "n_frames": 1}
+    return frozenset(build_features(arrays, meta, {"duration": 0.5, "host": "", "ext": ".mp4"})[1])
+
+
+def _verify_manifest(d: Path) -> None:
+    """If the bundle directory has a MANIFEST.sha256, every model file must match it exactly."""
+    manifest = d / "MANIFEST.sha256"
+    if not manifest.is_file():
+        return
+    listed: dict[str, str] = {}
+    try:
+        for line in manifest.read_text().splitlines():
+            if line.strip():
+                digest, name = line.split(None, 1)
+                name = name.strip().lstrip("*")
+                if len(digest) != 64 or "/" in name or name in ("", ".", ".."):
+                    raise ValueError(line)
+                listed[name] = digest
+    except (OSError, ValueError) as exc:
+        raise ModelError(f"{manifest}: unreadable or malformed ({exc})") from exc
+    for name, digest in listed.items():
+        f = d / name
+        if not f.is_file():
+            raise ModelError(f"{f}: listed in MANIFEST.sha256 but missing")
+        if hashlib.sha256(f.read_bytes()).hexdigest() != digest:
+            raise ModelError(f"{f}: does not match MANIFEST.sha256 (changed after the manifest was written)")
+    extra = sorted(({p.name for p in d.glob("*.txt")} | {"bundle.json"}) - set(listed))
+    if extra:
+        raise ModelError(f"{d}: files not listed in MANIFEST.sha256: {extra}")
+
+
+def _check_stage2(bundle: "Bundle") -> None:
+    """Names and widths of the video-level and stage-2 models must match what this code feeds them."""
+    meta, known = bundle.meta, known_feature_names()
+    for key in _STAGE2_META:
+        names = meta[key]
+        if not (isinstance(names, list) and names and all(isinstance(n, str) for n in names)):
+            raise ModelError(f"{key} must be a non-empty list of names")
+        unknown = [n for n in names if n not in known]
+        if unknown:
+            raise ModelError(f"{key} names features this code does not produce, e.g. {unknown[:3]}")
+    p, steps = np.full(8, 0.5, np.float32), 8
+    orig = meta["stage2_orig_features"]
+    width2 = stage2_matrix(p, 0.0, np.zeros((steps, len(orig)), np.float32), orig, 4.0)[0].shape[1]
+    for i, b in enumerate(bundle.stage2):
+        if b.num_feature() != width2:
+            raise ModelError(f"stage-2 model {i} expects {b.num_feature()} features, this code builds {width2}")
+    vf = meta["video_features"]
+    widthv = video_table([p], [np.zeros((steps, len(vf)), np.float32)], vf, [4.0])[0].shape[1]
+    for i, b in enumerate(bundle.video):
+        if b.num_feature() != widthv:
+            raise ModelError(f"video model {i} expects {b.num_feature()} features, this code builds {widthv}")
+
+
 def load_bundle(model_dir: str | Path) -> Bundle:
     """Load and validate a model bundle; raises ModelError rather than returning a half-usable one."""
     d = Path(model_dir)
@@ -110,10 +202,11 @@ def load_bundle(model_dir: str | Path) -> Bundle:
         raise ModelError("stage1_features must be a non-empty list of names")
     if len(set(names)) != len(names):
         raise ModelError("stage1_features contains duplicate names")
-    try:
-        PostCfg(**meta["post_cfg"])
-    except TypeError as exc:
-        raise ModelError(f"post_cfg does not match PostCfg: {exc}") from exc
+    _validate_post_cfg(meta["post_cfg"])
+    unknown = [n for n in names if n not in known_feature_names()]
+    if unknown:
+        raise ModelError(f"bundle needs {len(unknown)} features this code does not produce, e.g. {unknown[:3]}")
+    _verify_manifest(d)
 
     def boosters(prefix: str) -> list[lgb.Booster]:
         out = []
@@ -128,7 +221,9 @@ def load_bundle(model_dir: str | Path) -> Bundle:
     if not bundle.stage1:
         raise ModelError(f"{d}: no stage1_fold*.txt model files")
     expected = meta.get("seeds")
-    if isinstance(expected, int) and expected != len(bundle.stage1):
+    if expected is not None and not (isinstance(expected, int) and not isinstance(expected, bool)):
+        raise ModelError(f"seeds must be an integer, got {expected!r}")
+    if expected is not None and expected != len(bundle.stage1):
         raise ModelError(f"bundle lists {expected} models but {len(bundle.stage1)} stage-1 files were found")
     for i, b in enumerate(bundle.stage1):
         if b.num_feature() != len(names):
@@ -137,6 +232,7 @@ def load_bundle(model_dir: str | Path) -> Bundle:
         absent = [k for k in _STAGE2_META if k not in meta]
         if absent or not bundle.stage2:
             raise ModelError(f"bundle declares stage 2 but lacks {absent or 'stage2_fold*.txt files'}")
+        _check_stage2(bundle)
     return bundle
 
 
@@ -198,6 +294,8 @@ def _predict_steps(
         duration = probed
     elif not (math.isfinite(duration) and duration > 0):
         raise InputError(f"{p}: invalid duration {duration!r}")
+    if duration > MAX_DURATION_S:
+        raise InputError(f"{p}: duration {duration:.0f} s exceeds the supported maximum of {MAX_DURATION_S:.0f} s")
     try:
         arrays, meta = decode_video(p, duration)
     except (av.error.FFmpegError, OSError) as exc:

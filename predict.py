@@ -26,7 +26,7 @@ status says whether the run can be trusted.
   exit 2  unusable arguments or input file (nothing was processed)
   exit 3  more than --max-failure-rate of the videos failed (output is still written)
   exit 4  the model bundle is missing, incomplete or incompatible (nothing was processed)
-  exit 130 interrupted (no output written)
+  exit 130 interrupted with Ctrl-C, exit 143 terminated by SIGTERM (no output written, workers stopped)
 """
 
 from __future__ import annotations
@@ -38,9 +38,11 @@ import logging
 import os
 import signal
 import sys
+import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from multiprocessing import get_context
+from multiprocessing.connection import wait as wait_ready
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -50,7 +52,7 @@ from slacking.inference import InferenceError, ModelError, load_bundle, predict_
 
 log = logging.getLogger("predict")
 
-EXIT_OK, EXIT_INPUT, EXIT_FAILURES, EXIT_MODEL, EXIT_INTERRUPT = 0, 2, 3, 4, 130
+EXIT_OK, EXIT_INPUT, EXIT_FAILURES, EXIT_MODEL, EXIT_INTERRUPT, EXIT_TERMINATED = 0, 2, 3, 4, 130, 143
 
 _BUNDLE = None
 _TIMEOUT = 0.0
@@ -103,9 +105,10 @@ def _deadline(seconds: float):
         signal.signal(signal.SIGALRM, previous)
 
 
-def _init_worker(models: str, timeout: float) -> None:
+def _init_worker(models: str, timeout: float, ignore_sigint: bool = False) -> None:
     global _BUNDLE, _TIMEOUT
-    signal.signal(signal.SIGINT, signal.SIG_IGN)  # the parent owns Ctrl-C and terminates the pool
+    if ignore_sigint:  # pool workers only: the parent owns Ctrl-C and stops them
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
     _BUNDLE = load_bundle(models)
     _TIMEOUT = timeout
 
@@ -142,21 +145,138 @@ def _write_json_atomic(dst: Path, obj) -> None:
     os.replace(tmp, dst)
 
 
+class _Terminated(BaseException):
+    """SIGTERM received; unwinds like Ctrl-C so that workers are stopped before the process exits."""
+
+
+@contextlib.contextmanager
+def _terminate_as_exception():
+    def _raise(signum, frame):
+        raise _Terminated()
+
+    try:
+        previous = signal.signal(signal.SIGTERM, _raise)
+    except ValueError:  # not the main thread
+        yield
+        return
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def _watch_parent(ppid: int) -> None:
+    """Exit when the parent disappears (even by SIGKILL), so that no orphaned worker keeps running."""
+    while True:
+        time.sleep(2.0)
+        if os.getppid() != ppid:
+            os._exit(1)
+
+
+def _worker_main(conn, models: str, timeout: float, ppid: int) -> None:
+    threading.Thread(target=_watch_parent, args=(ppid,), daemon=True).start()
+    try:
+        _init_worker(models, timeout, ignore_sigint=True)
+    except BaseException as exc:  # noqa: BLE001 - reported to the parent, which stops the batch
+        conn.send(("init_failed", f"{type(exc).__name__}: {exc}"))
+        return
+    conn.send(("ready", None))
+    while True:
+        try:
+            job = conn.recv()
+        except (EOFError, OSError):
+            return
+        if job is None:
+            return
+        conn.send(("done", _run_one(job)))
+
+
+class _Slot:
+    """One worker process with a private pipe, so that the job it was running is always known."""
+
+    def __init__(self, ctx, models: str, timeout: float):
+        self.conn, child = ctx.Pipe()
+        self.proc = ctx.Process(target=_worker_main, args=(child, models, timeout, os.getpid()), daemon=True)
+        self.proc.start()
+        child.close()
+        self.ready = False
+        self.job: int | None = None
+
+    def stop(self) -> None:
+        with contextlib.suppress(Exception):
+            if self.proc.is_alive():
+                self.proc.terminate()
+        with contextlib.suppress(Exception):
+            self.proc.join(5)
+            if self.proc.is_alive():
+                self.proc.kill()
+                self.proc.join(5)
+        with contextlib.suppress(Exception):
+            self.conn.close()
+
+
+def _crash_record(vid: str, path: str, code) -> dict:
+    how = f"signal {signal.Signals(-code).name}" if isinstance(code, int) and code < 0 else f"exit code {code}"
+    message = f"{path}: worker process died ({how}); possibly a crash or the system running out of memory"
+    log.error("video failed id=%s category=worker_crash reason=%s", vid, message)
+    return {"id": vid, "segments": [], "error": {"category": "worker_crash", "message": message}}
+
+
+def _run_pool(jobs, models: str, workers: int, timeout: float) -> list[dict]:
+    """Run jobs in `workers` processes.  A worker that dies fails only the job it was running."""
+    ctx = get_context("spawn")
+    results: list[dict | None] = [None] * len(jobs)
+    todo = deque(range(len(jobs)))
+    slots = [_Slot(ctx, models, timeout) for _ in range(min(workers, len(jobs)))]
+    startup_deaths = 0
+    try:
+        while any(r is None for r in results):
+            for slot in slots:
+                if slot.ready and slot.job is None and todo:
+                    idx = todo.popleft()
+                    try:
+                        slot.conn.send(jobs[idx])
+                        slot.job = idx
+                    except (BrokenPipeError, OSError):
+                        todo.appendleft(idx)
+            wait_ready([s.conn for s in slots] + [s.proc.sentinel for s in slots], timeout=1.0)
+            for pos, slot in enumerate(slots):
+                try:
+                    while slot.conn.poll():
+                        kind, payload = slot.conn.recv()
+                        if kind == "ready":
+                            slot.ready = True
+                        elif kind == "init_failed":
+                            raise ModelError(f"worker could not load the model bundle: {payload}")
+                        else:
+                            results[slot.job], slot.job = payload, None
+                except (EOFError, OSError):
+                    pass
+                if slot.proc.is_alive():
+                    continue
+                if slot.job is not None:
+                    vid, path = jobs[slot.job]
+                    results[slot.job] = _crash_record(vid, path, slot.proc.exitcode)
+                elif not slot.ready:
+                    startup_deaths += 1
+                    if startup_deaths >= 3:
+                        raise ModelError("workers keep dying while starting up")
+                slot.stop()
+                if todo or any(s.job is not None for i, s in enumerate(slots) if i != pos):
+                    slots[pos] = _Slot(ctx, models, timeout)
+                else:
+                    slots[pos] = slot  # nothing left to do; the loop ends
+    finally:
+        for slot in slots:
+            slot.stop()
+    return results  # type: ignore[return-value]
+
+
 def run_batch(jobs, models: str, workers: int, timeout: float) -> list[dict]:
     if workers <= 1:
         _init_worker(models, timeout)
         return [_run_one(j) for j in jobs]
-    pool = get_context("spawn").Pool(workers, _init_worker, (models, timeout))
-    try:
-        out = list(pool.imap(_run_one, jobs, chunksize=1))
-    except BaseException:
-        pool.terminate()
-        raise
-    else:
-        pool.close()
-    finally:
-        pool.join()
-    return out
+    return _run_pool(jobs, models, workers, timeout)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -197,7 +317,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.batch:
         try:
-            print(json.dumps({"segments": predict_video(args.inputs[0], bundle).segments}))
+            with _terminate_as_exception():
+                print(json.dumps({"segments": predict_video(args.inputs[0], bundle).segments}))
+        except _Terminated:
+            log.error("terminated")
+            return EXIT_TERMINATED
+        except KeyboardInterrupt:
+            log.error("interrupted")
+            return EXIT_INTERRUPT
         except ModelError as exc:
             log.error("model bundle unusable: %s", exc)
             return EXIT_MODEL
@@ -208,10 +335,17 @@ def main(argv: list[str] | None = None) -> int:
 
     start = time.perf_counter()
     try:
-        out = run_batch(jobs, args.models, args.workers, args.video_timeout)
+        with _terminate_as_exception():
+            out = run_batch(jobs, args.models, args.workers, args.video_timeout)
     except KeyboardInterrupt:
         log.error("interrupted; no output written")
         return EXIT_INTERRUPT
+    except _Terminated:
+        log.error("terminated; no output written")
+        return EXIT_TERMINATED
+    except ModelError as exc:
+        log.error("model bundle unusable: %s", exc)
+        return EXIT_MODEL
     _write_json_atomic(dst, out)
     failed = Counter(o["error"]["category"] for o in out if "error" in o)
     n_failed = sum(failed.values())
