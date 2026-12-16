@@ -1,0 +1,9 @@
+{"run": "20261216_152949_b3_basic", "exp": "b3_basic", "parent": "b2_stillness", "git_sha": "6f947b6", "nested_f1": 0.5916660614786083, "tuned_f1": 0.6083108495981615, "lockbox_f1": null}
+{"run": "20261216_153200_s1_all", "exp": "s1_all", "parent": "b3_basic", "git_sha": "6f947b6", "nested_f1": 0.6180877486911502, "tuned_f1": 0.6232399702594036, "lockbox_f1": null}
+{"run": "20261216_153417_r1_rounds120", "exp": "r1_rounds120", "parent": "s1_all", "git_sha": "6f947b6", "nested_f1": 0.6160623418575021, "tuned_f1": 0.6240222423756321, "lockbox_f1": null}
+{"run": "20261216_153531_r2_small_trees", "exp": "r2_small_trees", "parent": "s1_all", "git_sha": "6f947b6", "nested_f1": 0.6124922320893582, "tuned_f1": 0.623766364187146, "lockbox_f1": null}
+{"run": "20261216_153654_r3_ff03", "exp": "r3_ff03", "parent": "s1_all", "git_sha": "6f947b6", "nested_f1": 0.6170184140196467, "tuned_f1": 0.6235520981488788, "lockbox_f1": null}
+{"run": "20261216_153828_g1_no_global", "exp": "g1_no_global", "parent": "s1_all", "git_sha": "6f947b6", "nested_f1": 0.6165963628600317, "tuned_f1": 0.6224984204213972, "lockbox_f1": null}
+{"run": "20261216_154003_g2_no_appearance", "exp": "g2_no_appearance", "parent": "s1_all", "git_sha": "6f947b6", "nested_f1": 0.6245020859920684, "tuned_f1": 0.6289686449314787, "lockbox_f1": null}
+{"run": "20261216_154122_g3_behaviour_only", "exp": "g3_behaviour_only", "parent": "s1_all", "git_sha": "6f947b6", "nested_f1": 0.6177257173464425, "tuned_f1": 0.623843080043994, "lockbox_f1": null}
+{"run": "20261216_154248_g4_no_rel", "exp": "g4_no_rel", "parent": "s1_all", "git_sha": "6f947b6", "nested_f1": 0.6222567827046104, "tuned_f1": 0.6274941601190842, "lockbox_f1": null}
