@@ -1,0 +1,74 @@
+{
+ "stage1_nested_f1": 0.6245020859920684,
+ "stage2_nested_f1": 0.6169341379524228,
+ "stage2_tuned_in_sample": 0.619444600954847,
+ "stage2_per_fold_f1": {
+  "0": 0.7265693386970931,
+  "1": 0.6728920644328588,
+  "2": 0.5366414217649084,
+  "3": 0.5503457367361129,
+  "4": 0.5911194441203412
+ },
+ "stage1_per_fold_f1": {
+  "0": 0.7078819890524921,
+  "1": 0.6905077244066777,
+  "2": 0.5449755105281527,
+  "3": 0.5667154951535287,
+  "4": 0.6037812130555104
+ },
+ "stage2_post_cfg": {
+  "smooth": 5,
+  "high": 0.3,
+  "low_ratio": 0.8,
+  "gap": 4.0,
+  "min_len": 3.0,
+  "start_shift": 0.0,
+  "end_shift": 0.0,
+  "whole_thr": 2.0
+ },
+ "paired_bootstrap_stage2_vs_stage1": {
+  "f1_a": 0.6245020859920684,
+  "f1_b": 0.616934137952423,
+  "delta": -0.007567948039645334,
+  "delta_ci95": [
+   -0.01700116626760489,
+   0.0027708717501710185
+  ],
+  "p_improve": 0.06
+ },
+ "video_model_used": true,
+ "topk": 30,
+ "alignment_check": {
+  "stage2_lockbox_f1_ensemble_input": 0.4686155046364094,
+  "stage2_lockbox_f1_single_fold0_input": 0.46103973675447923,
+  "stage2_lockbox_f1_single_fold1_input": 0.45844054417702207,
+  "stage2_lockbox_f1_single_fold2_input": 0.479816206321028,
+  "stage2_lockbox_f1_single_fold3_input": 0.44885353032324427,
+  "stage2_lockbox_f1_single_fold4_input": 0.4606031734883745,
+  "time_weighted_quantiles": {
+   "quantiles": [
+    0.5,
+    0.9,
+    0.99,
+    0.999
+   ],
+   "oof_cv": [
+    0.006910982076078653,
+    0.03783735632896423,
+    0.9568162560462952,
+    0.9949254393577576
+   ],
+   "ensemble_lockbox": [
+    0.00593534205108881,
+    0.02475118450820446,
+    0.5291963219642639,
+    0.9175605773925781
+   ]
+  },
+  "time_weighted_mean_prob": {
+   "oof_cv": 0.03757185488939285,
+   "ensemble_lockbox": 0.021954026073217392
+  }
+ },
+ "stage1_lockbox_f1_same_cfg": 0.48651682167702137
+}

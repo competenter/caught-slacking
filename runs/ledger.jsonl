@@ -7,3 +7,9 @@
 {"run": "20261216_154003_g2_no_appearance", "exp": "g2_no_appearance", "parent": "s1_all", "git_sha": "6f947b6", "nested_f1": 0.6245020859920684, "tuned_f1": 0.6289686449314787, "lockbox_f1": null}
 {"run": "20261216_154122_g3_behaviour_only", "exp": "g3_behaviour_only", "parent": "s1_all", "git_sha": "6f947b6", "nested_f1": 0.6177257173464425, "tuned_f1": 0.623843080043994, "lockbox_f1": null}
 {"run": "20261216_154248_g4_no_rel", "exp": "g4_no_rel", "parent": "s1_all", "git_sha": "6f947b6", "nested_f1": 0.6222567827046104, "tuned_f1": 0.6274941601190842, "lockbox_f1": null}
+{"run": "20261216_154528_s1b_noapp", "exp": "s1b_noapp", "parent": "g2_no_appearance", "git_sha": "eb11642", "nested_f1": 0.6245020859920684, "tuned_f1": 0.6289686449314787, "lockbox_f1": 0.48840892054321944}
+{"run": "20261216_154645_s2_stack", "exp": "s2_stack", "parent": "20261216_154528_s1b_noapp", "nested_f1": 0.6169341379524228, "tuned_f1": 0.619444600954847, "lockbox_f1": 0.4686155046364094}
+{"run": "20261216_154911_seed1_all", "exp": "seed1_all", "parent": "s1b_noapp", "git_sha": "eb11642", "nested_f1": 0.6102936033991261, "tuned_f1": 0.6181366284480806, "lockbox_f1": null}
+{"run": "20261216_155039_seed2_all", "exp": "seed2_all", "parent": "s1b_noapp", "git_sha": "eb11642", "nested_f1": 0.6183370882620345, "tuned_f1": 0.6213075598368036, "lockbox_f1": null}
+{"run": "20261216_155214_seed1_noapp", "exp": "seed1_noapp", "parent": "s1b_noapp", "git_sha": "eb11642", "nested_f1": 0.6127874996221001, "tuned_f1": 0.6205116456650612, "lockbox_f1": null}
+{"run": "20261216_155340_seed2_noapp", "exp": "seed2_noapp", "parent": "s1b_noapp", "git_sha": "eb11642", "nested_f1": 0.621045166618611, "tuned_f1": 0.6221095752736692, "lockbox_f1": null}
