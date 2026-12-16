@@ -31,9 +31,12 @@ class PostCfg:
 def smooth_probs(p: np.ndarray, w: int) -> np.ndarray:
     if w <= 1 or len(p) == 0:
         return p
+    n, off = len(p), (w - 1) // 2
     k = np.ones(w, np.float64)
-    num = np.convolve(p, k, mode="same")
-    den = np.convolve(np.ones(len(p)), k, mode="same")
+    # mode="same" would return max(n, w) values for a series shorter than the window; slicing the full
+    # convolution gives the same numbers for n >= w and always exactly n values
+    num = np.convolve(p, k, mode="full")[off:off + n]
+    den = np.convolve(np.ones(n), k, mode="full")[off:off + n]
     return (num / den).astype(np.float32)
 
 

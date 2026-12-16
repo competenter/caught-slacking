@@ -135,16 +135,27 @@ The log below is written by that helper after each successful save.
 2026-12-16 18:36:56 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/docs/FINAL_READINESS_REPORT.md sha=de211d38ad79
 2026-12-16 18:37:03 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/docs/DECISION_LOG.md sha=a99609dd93ed
 # Stage 11
-2026-12-16 19:33:44 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/slacking/inference.py sha=260fc17bc2f3
-2026-12-16 19:34:34 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/predict.py sha=dfee5d5fb3ef
-2026-12-16 19:40:49 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/predict.py sha=03d18cc55068
-2026-12-16 19:40:56 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/pyproject.toml sha=46c731909dfe
-2026-12-16 19:41:03 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/models/MANIFEST.sha256 sha=a4cca0e706bf
-2026-12-16 19:41:10 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/tests/conftest.py sha=126a3472f524
-2026-12-16 19:41:17 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/tests/test_inference.py sha=614a9476ab1b
-2026-12-16 19:41:24 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/tests/test_predict_cli.py sha=7e236441dc2d
-2026-12-16 19:41:31 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/tests/test_champion.py sha=f2a9418c2316
-2026-12-16 19:43:41 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/tests/test_inference.py sha=28fd98e00c7e
+2026-12-16 19:33:44 VS Code GUI paste+Cmd+S slacking/inference.py sha=260fc17bc2f3
+2026-12-16 19:34:34 VS Code GUI paste+Cmd+S predict.py sha=dfee5d5fb3ef
+2026-12-16 19:40:49 VS Code GUI paste+Cmd+S predict.py sha=03d18cc55068
+2026-12-16 19:40:56 VS Code GUI paste+Cmd+S pyproject.toml sha=46c731909dfe
+2026-12-16 19:41:03 VS Code GUI paste+Cmd+S models/MANIFEST.sha256 sha=a4cca0e706bf
+2026-12-16 19:41:10 VS Code GUI paste+Cmd+S tests/conftest.py sha=126a3472f524
+2026-12-16 19:41:17 VS Code GUI paste+Cmd+S tests/test_inference.py sha=614a9476ab1b
+2026-12-16 19:41:24 VS Code GUI paste+Cmd+S tests/test_predict_cli.py sha=7e236441dc2d
+2026-12-16 19:41:31 VS Code GUI paste+Cmd+S tests/test_champion.py sha=f2a9418c2316
+2026-12-16 19:43:41 VS Code GUI paste+Cmd+S tests/test_inference.py sha=28fd98e00c7e
+2026-12-16 19:44:18 VS Code GUI paste+Cmd+S docs/EDITOR_LEDGER.md sha=d261440caa99
+2026-12-16 19:45:27 VS Code GUI paste+Cmd+S scripts/profile_inference.py sha=5357ec1d37a3
+2026-12-16 19:56:32 VS Code GUI paste+Cmd+S scripts/setup_env.sh sha=a64145a4844c
+2026-12-16 19:58:00 VS Code GUI paste+Cmd+S scripts/make_timeline_figure.py sha=6d7092cb7acb
+2026-12-16 19:59:48 VS Code GUI paste+Cmd+S slacking/postprocess.py sha=ff07dbd5bb17
+2026-12-16 19:59:55 VS Code GUI paste+Cmd+S tests/test_edges.py sha=da946c4b0a2c
+2026-12-16 20:02:52 VS Code GUI paste+Cmd+S README.md sha=9caef010f935
+2026-12-16 20:02:59 VS Code GUI paste+Cmd+S docs/STAGE11_SUBMISSION_READINESS.md sha=c5c1e2bdfc75
+2026-12-16 20:03:06 VS Code GUI paste+Cmd+S docs/FINAL_READINESS_REPORT.md sha=cf9802d6594f
+2026-12-16 20:03:13 VS Code GUI paste+Cmd+S docs/EXPERIMENT_RESULTS.md sha=44737ae3ee7a
+2026-12-16 20:03:21 VS Code GUI paste+Cmd+S docs/DECISION_LOG.md sha=ab5d72313742
 ```
 
 ## Stage 11 notes
@@ -162,3 +173,10 @@ The log below is written by that helper after each successful save.
 * These saves are produced by automation driving the editor. Hackatime may record them as editor
   activity, but they are not the author typing; see docs/STAGE11_SUBMISSION_READINESS.md.
 * A save of `docs/EDITOR_LEDGER.md` itself cannot list itself; it is listed in the next update.
+* `docs/img/timeline_examples.png` is program output of `scripts/make_timeline_figure.py` (a PNG cannot be
+  pasted as text), like the files under `runs/`. `scripts/setup_env.sh` was made executable with `chmod +x`
+  (a file mode, not content).
+* Stage 11 entries use repository-relative paths. Earlier entries keep the absolute paths they were logged with.
+* Earlier Stage 11 saves of `tests/test_inference.py` (19:41:17 and 19:43:41) show an edit of one test after a
+  mutation check found it too weak; `predict.py` was saved twice (19:34:34 and 19:40:49) after a test found that an
+  empty path string was accepted.

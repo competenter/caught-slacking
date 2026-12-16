@@ -99,3 +99,11 @@ experiments on all three CV seeds, none adopted: post-processing with whole-vide
 weightings (+0.0016, -0.0031, -0.0036), ensembles with existing runs (best +0.0023), and a video-level classifier
 diagnostic (correlation 0.529 against 0.594). The champion is unchanged.
 
+## Stage 11: engineering, no model change
+
+No model was trained or changed. The champion's probabilities and intervals on 24 real videos (seeded sample of
+the training set) were recorded before any change and compared after each one, and again from a clean checkout
+in a freshly installed environment: bit-identical every time, and the pre-change code reproduced itself exactly
+on a second run. One-process profile of the same videos: decode 98.6%, features 1.3%, model 0.1%, post-processing
+under 0.1%. Speed with 1, 2, 4, 6, 8 and 10 workers: 14.0, 25.1, 35.7, 39.2, 40.6 and 41.4 times real time.
+Details and the defects fixed: STAGE11_SUBMISSION_READINESS.md.

@@ -18,11 +18,12 @@ NOT IMPLEMENTED, NOT VERIFIED.
 | Stage 10 audit | PASS | saved results and the champion bundle reproduce exactly; inference matches training features (STAGE10_EXPERIMENT_RESULTS.md) |
 | Stage 10 experiments | NO CHANGE | six experiments, none beats the champion by the adoption rule; the model is unchanged |
 | Final bundle | PASS | 5 seeds, trained on all data, features match training exactly, valid output on 60 videos |
-| Runtime | PASS WITH DOCUMENTED LIMITATIONS | 45 times faster than real time with 8 workers on this Mac (about 35 minutes for a test set of the same size and length mix as training); the official limit is unknown |
+| Runtime | PASS WITH DOCUMENTED LIMITATIONS | 41 times faster than real time with 8 workers on this Mac (24 videos, re-measured in Stage 11; about 40 minutes for a test set of the same size and length mix as training); 98.6% of the time is video decoding; the official limit is unknown |
 | Submission interface | NOT VERIFIED | the organisers have not published it (checked again on 2026-12-16); `predict.py` is provisional |
 | Submission | BLOCKED | needs the published contract and submission opening |
-| Hackatime | PASS WITH LIMITATIONS | `wakatime-cli --today` rose from 1h 43m to 1h 59m during Stage 10; per-project recognition not seen on the dashboard; much of the editing was automated pastes (STAGE10_SUBMISSION_READINESS.md) |
-| Repository hygiene | PASS | public repo owned by `competenter`, single contributor, no data, videos, caches or credentials in the tree |
+| Hackatime | PASS WITH LIMITATIONS | `wakatime-cli --today` rose from 1h 43m to 1h 59m during Stage 10 and from 2h 9m to 2h 22m in the first 35 minutes of Stage 11; per-project recognition not seen on the dashboard; much of the editing was automated pastes (STAGE10_SUBMISSION_READINESS.md) |
+| Repository hygiene | PASS | public repo owned by `competenter`, single contributor, no data, videos, caches or credentials in the tree; re-audited in Stage 11 across the whole history (see STAGE11_SUBMISSION_READINESS.md) |
+| Stage 11 engineering | PASS WITH DOCUMENTED LIMITATIONS | inference and CLI hardened, 162 tests (46 before), clean-install reproduction, dependency audit, champion pinned by checksums and unchanged (STAGE11_SUBMISSION_READINESS.md) |
 
 ## What the score estimate means
 
@@ -45,9 +46,10 @@ cannot recognise.
 
 ## Before submitting
 
-1. Read the official contract and adapt `predict.py`.
+1. Read the official contract and adapt `predict.py` (only the adapter; `slacking/inference.py` is separate).
 2. Confirm that coding time is logged on the Hackatime dashboard.
-3. Re-run `python -m pytest` and a batch prediction on the target hardware.
+3. Re-run `pytest` and a batch prediction on the target hardware.
+4. Take the screenshot of the running project that the submission form asks for, and decide whether to disclose that the editing was automated.
 
 ## Stage 10 additions
 

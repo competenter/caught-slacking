@@ -107,4 +107,27 @@ a minute (see EDITOR_LEDGER.md). Another application (a different desktop applic
 keyboard focus several times; the paste helper now checks that VS Code is frontmost and the right tab is active
 inside the same call as every keystroke, and aborted instead of typing when it was not. Whether any earlier
 keystroke reached the other application cannot be excluded; the participant should look at that application.
-
+## D23. Failure policy for predict.py
+A video that cannot be processed gets an empty list plus an error record and does not stop the batch, but failures
+are counted and the exit code says whether the run is trustworthy: 3 when more than half failed (adjustable), 4 for an
+unusable bundle (checked before any worker starts). An empty list is also a valid prediction, so swallowing errors
+silently would let an infrastructure fault look like a perfect score on focused videos. The thresholds are a guess
+until the organisers publish what a failing run costs.
+## D24. The champion is pinned and parity is a gate
+`models/MANIFEST.sha256` and `tests/test_champion.py` fail if any shipped file changes. Every inference change had to
+reproduce the stored probabilities and intervals of 24 real videos exactly. Probabilities and the intervals derived
+from them were identical before and after; the only intended output change is capping interval ends at the video length.
+## D25. smooth_probs on series shorter than the window
+`np.convolve(mode="same")` returned max(n, window) values. Fixed by slicing the full convolution, which is bit-identical
+for n >= window (472 cases checked). The champion uses `smooth=1` and is unaffected; earlier tuning runs that picked a
+wider window were not re-run, and at most 177 of 6,060 videos (4 s or less) could have been touched.
+## D26. No speed-up adopted
+Packet decoding (35%) and the two swscale down-scalings per frame (60%) dominate. A shared reformatter is byte-identical
+but not faster; a cheaper scaling path would change the features and need retraining. Parallelism is the only lever and
+it levels off at about 4 to 6 workers on this machine.
+## D27. Environment setup is a script
+The libomp workaround from D2 lived only in the development venv, so a clean install failed on macOS. `scripts/setup_env.sh`
+applies it and was tested from an empty directory. Reproducibility is claimed only for macOS arm64 / Python 3.12.
+## D28. Visuals contain no video frames
+The training videos show other people's screens and the data may not be published, so the README figure is drawn from
+model output only (out-of-fold probabilities, predicted and labelled intervals).
