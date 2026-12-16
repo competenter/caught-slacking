@@ -1,0 +1,22 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Data and caches (never commit competition data or large artifacts)
+data/
+!data/folds.json
+*.mp4
+*.webm
+*.npz
+*.parquet
+
+# Experiment outputs (the ledger and small metrics are committed; OOF arrays are not)
+runs/*/oof*.npy
+runs/*/*.npz
+
+# OS / editor
+.DS_Store
+.vscode/
