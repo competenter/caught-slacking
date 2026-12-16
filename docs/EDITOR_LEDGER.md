@@ -212,3 +212,7 @@ Saves (helper log):
 | 2026-12-16 21:28:24 | tests/test_hardening.py | 41419e2f6854 |
 | 2026-12-16 21:30:06 | docs/EDITOR_LEDGER.md | 4f95a67547c7 |
 | 2026-12-16 21:31:10 | .github/workflows/ci.yml (file created in VS Code first) | 76879f5bee9c |
+| 2026-12-16 21:32:59 | docs/EDITOR_LEDGER.md | 1568008873d5 |
+| 2026-12-16 21:37:43 | slacking/decode.py | bbed0a988f74 |
+| 2026-12-16 21:38:32 | tests/test_hardening.py (decoder equivalence test appended) | f39f088c669f |
+| 2026-12-16 21:43:29 | .github/workflows/ci.yml (macos-14 is not supported for this repository; macos-latest tried) | e4f9c845b1b2 |

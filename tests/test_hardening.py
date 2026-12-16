@@ -408,3 +408,38 @@ def test_unusable_bundle_runs_nothing_and_writes_nothing(tmp_path, bundle_copy, 
     proc, out = _cli(tmp_path, [clips["good_a"]], bundle_copy, "--workers", "2")
     assert proc.returncode == 4 and out is None
     assert "model bundle unusable" in proc.stderr
+
+
+# ---- decoder: reusing one swscale context per output size must not change a single pixel -------------------
+
+def test_decoder_matches_a_per_frame_reformat_reference(tmp_path):
+    import av
+
+    from slacking import decode as dec
+
+    path = write_video(tmp_path / "ref.mp4", seconds=6, fps=10, change_from=3, w=640, h=360, seed=4)
+    arrays, _ = dec.decode_video(path, 6.0)
+    T = len(arrays["gray"])
+    gray, rgb, bufs, dups, counts = {}, {}, {}, {}, {}
+    prev = None
+    with av.open(str(path)) as container:
+        for packet in container.demux(container.streams.video[0]):
+            for frame in packet.decode():
+                idx = min(int(float(frame.time) // dec.STEP), T - 1)
+                g = frame.reformat(width=dec.GRAY_W, height=dec.GRAY_H, format="gray", interpolation="AREA").to_ndarray()
+                h = frame.reformat(width=dec.HI_W, height=dec.HI_H, format="gray", interpolation="AREA").to_ndarray()
+                gray[idx] = g
+                rgb[idx] = frame.reformat(width=dec.RGB_W, height=dec.RGB_H, format="rgb24",
+                                          interpolation="AREA").to_ndarray()
+                counts[idx] = counts.get(idx, 0) + 1
+                if prev is not None:
+                    feats, dup = dec._frame_features(g, prev[0], h, prev[1])
+                    bufs.setdefault(idx, []).append(feats)
+                    dups[idx] = dups.get(idx, 0) + dup
+                prev = (g, h)
+    assert gray, "reference decoder found no frames"
+    for idx in gray:
+        assert np.array_equal(arrays["gray"][idx], gray[idx]), f"gray thumbnail differs at step {idx}"
+        assert np.array_equal(arrays["rgb"][idx], rgb[idx]), f"colour thumbnail differs at step {idx}"
+        ref = dec._step_row(bufs.get(idx, []), dups.get(idx, 0), counts[idx])
+        assert arrays["stats"][idx].tobytes() == ref.tobytes(), f"stats differ at step {idx}"

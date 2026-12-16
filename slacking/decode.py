@@ -26,6 +26,7 @@ from pathlib import Path
 
 import av
 import numpy as np
+from av.video.reformatter import VideoReformatter
 
 from .labels import STEP, n_steps
 
@@ -149,11 +150,15 @@ def decode_video(
             return
         stats[idx] = _step_row(cur_buf, cur_dup, cur_count)
         gray[idx] = last_gray
-        rgb[idx] = last_frame.reformat(
-            width=RGB_W, height=RGB_H, format="rgb24", interpolation="AREA"
+        rgb[idx] = rf_rgb.reformat(
+            last_frame, width=RGB_W, height=RGB_H, format="rgb24", interpolation="AREA"
         ).to_ndarray()
         have_thumb[idx] = True
 
+    # One reformatter per output size: frame.reformat() builds a new swscale context (and its AREA filter
+    # tables) for every call, which cost about 85% of the scaling time; reusing the context gives the same
+    # pixels (checked against stored caches, docs/STAGE12_REPORT.md).  Do not share one across sizes.
+    rf_gray, rf_hi, rf_rgb = VideoReformatter(), VideoReformatter(), VideoReformatter()
     with av.open(str(path)) as container:
         stream = container.streams.video[0]
         stream.codec_context.thread_count = threads
@@ -187,11 +192,11 @@ def decode_video(
                 if idx != cur_idx:
                     finalize(cur_idx)
                     cur_idx, cur_buf, cur_dup, cur_count = idx, [], 0, 0
-                g = frame.reformat(
-                    width=GRAY_W, height=GRAY_H, format="gray", interpolation="AREA"
+                g = rf_gray.reformat(
+                    frame, width=GRAY_W, height=GRAY_H, format="gray", interpolation="AREA"
                 ).to_ndarray()
-                h = frame.reformat(
-                    width=HI_W, height=HI_H, format="gray", interpolation="AREA"
+                h = rf_hi.reformat(
+                    frame, width=HI_W, height=HI_H, format="gray", interpolation="AREA"
                 ).to_ndarray()
                 if prev_gray is not None:
                     feats, dup = _frame_features(g, prev_gray, h, prev_hi)
