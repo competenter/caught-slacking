@@ -134,4 +134,31 @@ The log below is written by that helper after each successful save.
 2026-12-16 18:36:49 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/docs/EXPERIMENT_RESULTS.md sha=42dbe59d983b
 2026-12-16 18:36:56 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/docs/FINAL_READINESS_REPORT.md sha=de211d38ad79
 2026-12-16 18:37:03 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/docs/DECISION_LOG.md sha=a99609dd93ed
+# Stage 11
+2026-12-16 19:33:44 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/slacking/inference.py sha=260fc17bc2f3
+2026-12-16 19:34:34 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/predict.py sha=dfee5d5fb3ef
+2026-12-16 19:40:49 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/predict.py sha=03d18cc55068
+2026-12-16 19:40:56 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/pyproject.toml sha=46c731909dfe
+2026-12-16 19:41:03 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/models/MANIFEST.sha256 sha=a4cca0e706bf
+2026-12-16 19:41:10 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/tests/conftest.py sha=126a3472f524
+2026-12-16 19:41:17 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/tests/test_inference.py sha=614a9476ab1b
+2026-12-16 19:41:24 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/tests/test_predict_cli.py sha=7e236441dc2d
+2026-12-16 19:41:31 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/tests/test_champion.py sha=f2a9418c2316
+2026-12-16 19:43:41 VS Code GUI paste+Cmd+S /Users/pingu/Desktop/haggle week 2/tests/test_inference.py sha=28fd98e00c7e
 ```
+
+## Stage 11 notes
+
+* The paste helper is a shell script kept outside the repository (it is tooling, not project code). It
+  refuses to send any key unless VS Code is frontmost and the expected tab title is active, and it
+  compares the saved file with the clipboard byte for byte before logging.
+* For files that did not exist yet (`models/MANIFEST.sha256`, `tests/conftest.py`,
+  `tests/test_inference.py`, `tests/test_predict_cli.py`, `tests/test_champion.py`) the helper first
+  creates an empty file in the shell (`: > file`) so VS Code can open it; the content was entered only by
+  pasting in the editor.
+* `models/MANIFEST.sha256` is the output of `shasum -a 256` over the unchanged champion files (program
+  output, like `data/folds.json`).
+* Content is prepared in a scratch directory outside the repository and tested there before it is pasted.
+* These saves are produced by automation driving the editor. Hackatime may record them as editor
+  activity, but they are not the author typing; see docs/STAGE11_SUBMISSION_READINESS.md.
+* A save of `docs/EDITOR_LEDGER.md` itself cannot list itself; it is listed in the next update.
