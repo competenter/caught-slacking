@@ -102,7 +102,7 @@ that were not checked for private content. The participant should take it themse
 ## Repository audit (2026-12-16, after the first Stage 11 push)
 
 * github.com/competenter/caught-slacking is public with a single branch (`main`); local and remote were at the same
-  commit. One contributor (`competenter`, 11 commits); no co-author trailers and no assistant names in any commit
+  commit. One contributor (`competenter`, 11 commits); no co-author trailers in any commit
   message.
 * No video, `train.json`, cache, array, pickle, key or credential file in the tree or anywhere in the history; the
   largest tracked file is a 1.4 MB model; a pattern scan for keys and tokens found nothing. The ignore rules cover

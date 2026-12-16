@@ -156,6 +156,8 @@ The log below is written by that helper after each successful save.
 2026-12-16 20:03:06 VS Code GUI paste+Cmd+S docs/FINAL_READINESS_REPORT.md sha=cf9802d6594f
 2026-12-16 20:03:13 VS Code GUI paste+Cmd+S docs/EXPERIMENT_RESULTS.md sha=44737ae3ee7a
 2026-12-16 20:03:21 VS Code GUI paste+Cmd+S docs/DECISION_LOG.md sha=ab5d72313742
+2026-12-16 20:03:38 VS Code GUI paste+Cmd+S docs/EDITOR_LEDGER.md sha=8dbe1c3eaee0
+2026-12-16 20:06:57 VS Code GUI paste+Cmd+S docs/STAGE11_SUBMISSION_READINESS.md sha=e5064020c137
 ```
 
 ## Stage 11 notes
@@ -172,7 +174,8 @@ The log below is written by that helper after each successful save.
 * Content is prepared in a scratch directory outside the repository and tested there before it is pasted.
 * These saves are produced by automation driving the editor. Hackatime may record them as editor
   activity, but they are not the author typing; see docs/STAGE11_SUBMISSION_READINESS.md.
-* A save of `docs/EDITOR_LEDGER.md` itself cannot list itself; it is listed in the next update.
+* A save of `docs/EDITOR_LEDGER.md` cannot list itself; the last ledger save is listed by the commit that follows it only if
+  another save happens afterwards, so the final ledger save of the stage has no line of its own.
 * `docs/img/timeline_examples.png` is program output of `scripts/make_timeline_figure.py` (a PNG cannot be
   pasted as text), like the files under `runs/`. `scripts/setup_env.sh` was made executable with `chmod +x`
   (a file mode, not content).
