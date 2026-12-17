@@ -28,3 +28,10 @@ jobs:
           .venv/bin/python -m pip freeze
       - name: Tests
         run: .venv/bin/python -m pytest -ra
+      - name: Platform parity probe (decode, features and champion probabilities on a synthetic clip)
+        run: .venv/bin/python scripts/platform_parity.py --out parity.npz
+      - name: Keep the probe arrays so the two platforms can be compared exactly
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-${{ matrix.os }}
+          path: parity.npz

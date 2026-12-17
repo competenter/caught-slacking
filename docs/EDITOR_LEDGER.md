@@ -246,3 +246,8 @@ done with `git diff` in a terminal, not in the VS Code diff view. Decisions D30 
 | 2026-12-17 20:08 | tests/test_predict_cli.py | output-path, write-failure, temporary-name, interleaved-writer and concurrent-run tests; train_final guard test | 309f79ca9415 |
 
 These edits were made with the Claude Code extension's Edit tool inside the VS Code workspace, not typed by the author.
+
+| time (hashed) | file | change | sha (first 12) |
+|---|---|---|---|
+| 2026-12-17 20:20 | scripts/platform_parity.py | new file (created with the extension's Write tool, then corrected with Edit): fingerprints decode, features and champion probabilities on a deterministic lossless synthetic clip | faf5ed3ab5a6 |
+| 2026-12-17 20:20 | .github/workflows/ci.yml | runs the parity probe on both operating systems and uploads its arrays as artifacts | 1a8d7488b15b |
