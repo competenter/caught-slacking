@@ -57,3 +57,81 @@ def test_rolling_helpers_respect_edges():
     assert roll_mean(x, 1, 1).tolist() == pytest.approx([1.5, 2.0, 3.0, 3.5])
     assert roll_mean(x, 1, 0).tolist() == pytest.approx([1.0, 1.5, 2.5, 3.5])
     assert roll_max(x, 0, 1).tolist() == [2.0, 3.0, 4.0, 4.0]
+
+
+def _four_screens(T, seed, noise):
+    """T steps cycling through 4 fixed pictures; `noise` jitters every 7th step (so clusters are not exact)."""
+    rng = np.random.default_rng(seed)
+    pics = rng.integers(0, 255, (4, 36, 64, 3), dtype=np.uint8)
+    rgb = pics[np.repeat(np.arange(4), T // 4 + 1)[:T]].copy()
+    if noise:
+        rgb[::7] = np.clip(rgb[::7].astype(int) + rng.integers(-3, 4, rgb[::7].shape), 0, 255).astype(np.uint8)
+    return rgb
+
+
+@pytest.mark.parametrize("T,seed,noise", [(600, 0, False), (1500, 1, False), (1500, 0, True), (2800, 2, True)])
+def test_cluster_features_do_not_depend_on_the_thread_count(T, seed, noise):
+    """PCA/KMeans sums depend on the thread count; before the fix these inputs gave dist_dom differences of up to
+    1e6 (near-static pictures make the scale ~1e-6) and, for (1500, 0, True), a different cluster label."""
+    from threadpoolctl import threadpool_limits
+
+    from slacking.features import _cluster_features
+
+    rgb = _four_screens(T, seed, noise)
+    with threadpool_limits(limits=1):
+        one = _cluster_features(rgb)
+    with threadpool_limits(limits=4):
+        four = _cluster_features(rgb)
+    for key in one:
+        assert np.array_equal(one[key], four[key]), key
+
+
+def test_the_thread_limit_is_never_entered_by_two_python_threads_at_once(monkeypatch):
+    """threadpool_limits is process-wide: overlapping use could leave the process stuck at one thread."""
+    import contextlib
+    import threading
+    import time
+
+    from slacking import features
+
+    state = {"inside": 0, "max_inside": 0}
+
+    @contextlib.contextmanager
+    def slow_limits(limits):
+        state["inside"] += 1
+        state["max_inside"] = max(state["max_inside"], state["inside"])
+        time.sleep(0.05)  # long enough that unserialised threads are certain to overlap
+        try:
+            yield
+        finally:
+            state["inside"] -= 1
+
+    monkeypatch.setattr(features, "threadpool_limits", slow_limits)
+    rgb = _four_screens(60, 0, True)
+    threads = [threading.Thread(target=features._cluster_features, args=(rgb,)) for _ in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert state["max_inside"] == 1
+
+
+def test_concurrent_feature_building_matches_serial_and_leaves_thread_limits_unchanged():
+    import threading
+
+    from threadpoolctl import threadpool_info
+
+    from slacking.features import _cluster_features
+
+    def limits():
+        return sorted((i["internal_api"], i["num_threads"]) for i in threadpool_info())
+
+    rgb = _four_screens(1500, 0, True)
+    before = limits()
+    serial = _cluster_features(rgb)
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(_cluster_features(rgb))) for _ in range(4)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(results) == 4
+    for r in results:
+        assert all(np.array_equal(r[k], serial[k]) for k in serial)
+    assert limits() == before

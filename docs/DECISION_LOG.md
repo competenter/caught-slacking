@@ -139,3 +139,25 @@ and longer on a loaded runner, so the signal arrived before `predict.py` had ins
 locally by loading all cores (old test: exit 1, expected 130, same as CI; new test: passes). The test now waits for
 a marker file written by the injected hang. `predict.py` is unchanged: a signal during the first second of start-up
 still ends the process by the default handler, which a shell reports as 130 or 143 anyway.
+## D30. Feature extraction is pinned to one thread (Stage 12)
+`_cluster_features` (PCA, then KMeans) gave different numbers for the same video depending on the thread count:
+float32 sums are added in a different order. The distances are divided by the median distance to the cluster centre,
+which is about 1e-6 for near-static videos, so `rel_cluster_dist_dom` differed by up to about 1e6 and, in one
+synthetic case, a cluster label flipped. The champion uses these columns (and `ctx_dist_own_*`). Pinning the step to
+one thread with `threadpoolctl` costs nothing measurable (0.08 s for the longest video at 1, 4 or 11 threads) and
+gives the same features on any machine. Evidence that the champion is unaffected: all 6,060 cached videos were run
+through the old code (default threads) and the new code; the final segments are identical for every video, and 13
+videos had a summed-probability difference of at most 0.0009. The model files are unchanged and the manifest verifies.
+The scoped limit is process-wide state, so it sits behind a lock: two Python threads could otherwise restore each
+other's lowered limit and leave the process at one thread. `threadpoolctl==3.8.0` is now pinned (it was already
+installed as a scikit-learn dependency). Not changed: the near-zero scale itself, since fixing it would change
+feature values the champion was trained on.
+## D31. The output location is checked first and temporary files are per process (Stage 12)
+A read-only output folder or a directory at the output path was only discovered after the whole batch had run, with a
+traceback and every result lost, and left `NAME.tmp` behind. Now `--batch` exits 2 before processing, a failed final
+write exits 5 and removes its temporary file, and each run writes `NAME.<pid>.tmp` so that runs sharing one output
+path no longer fail (last to finish wins; a SIGKILL'd run can leave its own temporary file). Alternatives rejected:
+`mkstemp` (same stale-file behaviour, less readable name) and file locking (a new failure mode for no benefit).
+## D32. train_final.py cannot silently destroy the champion (Stage 12)
+The script deleted every `*.txt` in `--out` before training, and `--out` defaults to `models/`. It now refuses a
+directory that has a MANIFEST.sha256 unless `--replace-pinned-models` is given.

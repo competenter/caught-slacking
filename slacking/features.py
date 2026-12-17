@@ -18,11 +18,14 @@ Participant and video ids are never used.  Everything is computable at inference
 
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from scipy.stats import rankdata
 from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
+from threadpoolctl import threadpool_limits
 
 from .decode import STAT_NAMES
 from .labels import STEP
@@ -31,6 +34,11 @@ FEATURE_VERSION = "fe1"
 _SI = {n: i for i, n in enumerate(STAT_NAMES)}
 _BIG = 600.0  # seconds, used when no event exists in a direction
 CENTER_WINDOWS_S = (1, 3, 10, 30, 120)
+# threadpool_limits changes process-wide state (and restores it on exit).  Two Python threads inside it at once
+# could each save the other's lowered limit as "previous" and leave the whole process stuck at one thread, so the
+# scoped block in _cluster_features is serialised.  Other threads (e.g. LightGBM prediction) are merely limited
+# to one thread while it runs; their results do not depend on the thread count.
+_THREAD_LIMIT_LOCK = threading.Lock()
 
 
 def _k(sec: float) -> int:
@@ -115,9 +123,14 @@ def _cluster_features(rgb: np.ndarray, rng_seed: int = 0) -> dict[str, np.ndarra
         return out
     pooled = rgb.reshape(T, 9, 4, 16, 4, 3).mean(axis=(2, 4)).reshape(T, -1).astype(np.float32)
     ncomp = min(16, T - 1, pooled.shape[1])
-    z = PCA(n_components=ncomp, random_state=rng_seed).fit_transform(pooled)
     k = int(min(6, max(2, T // 8)))
-    km = KMeans(n_clusters=k, n_init=1, random_state=rng_seed).fit(z)
+    # PCA (BLAS) and KMeans (OpenMP) add floating-point sums in an order that depends on the thread count, so on
+    # another machine the same video gave slightly different distances, divided below by a scale that can be ~1e-6
+    # for near-static videos (a dist_own/dist_dom change of up to 1e6 and, rarely, a flipped cluster label).
+    # One thread gives the same numbers everywhere; it costs nothing measurable (80 ms for the longest video).
+    with _THREAD_LIMIT_LOCK, threadpool_limits(limits=1):
+        z = PCA(n_components=ncomp, random_state=rng_seed).fit_transform(pooled)
+        km = KMeans(n_clusters=k, n_init=1, random_state=rng_seed).fit(z)
     lab = km.labels_
     dist = np.linalg.norm(z[:, None, :] - km.cluster_centers_[None], axis=2)  # [T, k]
     counts = np.bincount(lab, minlength=k)

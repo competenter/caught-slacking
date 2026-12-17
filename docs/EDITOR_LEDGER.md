@@ -228,4 +228,21 @@ assistant, not typed by the author; see docs/STAGE11_SUBMISSION_READINESS.md for
 
 | time | file | change | sha (first 12) |
 |---|---|---|---|
-| 2026-12-17 18:49 | tests/test_hardening.py | cancel tests wait for a readiness marker instead of `sleep(3)` (macOS CI failure, see DECISION_LOG) | b5fd03a0ee96 |
+| 2026-12-17 18:49 | tests/test_hardening.py | cancel tests wait for a readiness marker instead of `sleep(3)` (macOS CI failure, see DECISION_LOG D29) | b5fd03a0ee96 |
+
+The following were edited later the same day (between about 18:55 and 20:05) and are hashed together at 20:08, after
+the owner's review of the diffs and two review points (a scoped thread-limit lock and a deterministic test for the
+concurrent-write race). The owner inspected the diffs in VS Code's diff editor; my own review of each change was
+done with `git diff` in a terminal, not in the VS Code diff view. Decisions D30 to D32 in DECISION_LOG.md.
+
+| time (hashed) | file | change | sha (first 12) |
+|---|---|---|---|
+| 2026-12-17 20:08 | slacking/features.py | PCA and KMeans run on one thread inside a lock (`threadpool_limits`); same features on any core count | ce53f5e8e826 |
+| 2026-12-17 20:08 | predict.py | output location checked before any work; exit 5 when the final write fails; per-process temporary name; header documents concurrent runs | 81a1a6da783a |
+| 2026-12-17 20:08 | scripts/train_final.py | refuses to wipe a directory that has MANIFEST.sha256 unless `--replace-pinned-models` | c8a4955838f1 |
+| 2026-12-17 20:08 | requirements.txt | `threadpoolctl==3.8.0` pinned | de7836141f90 |
+| 2026-12-17 20:08 | pyproject.toml | `threadpoolctl==3.8.0` added to dependencies | 2c6b1cc401d8 |
+| 2026-12-17 20:08 | tests/test_features.py | 4 thread-count cases, a lock-overlap test and a concurrent-build test | 969b15c714b4 |
+| 2026-12-17 20:08 | tests/test_predict_cli.py | output-path, write-failure, temporary-name, interleaved-writer and concurrent-run tests; train_final guard test | 309f79ca9415 |
+
+These edits were made with the Claude Code extension's Edit tool inside the VS Code workspace, not typed by the author.

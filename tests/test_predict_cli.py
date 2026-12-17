@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import subprocess
 import sys
 import time
@@ -181,3 +182,103 @@ def test_command_line_entry_point(tiny_bundle_dir, videos):
     r = subprocess.run([sys.executable, str(ROOT / "predict.py"), str(videos[0]), "--models", "/nonexistent"],
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == predict.EXIT_MODEL and "model bundle unusable" in r.stderr
+
+
+def test_train_final_refuses_to_delete_a_pinned_model_set(tmp_path):
+    pinned = tmp_path / "models"
+    pinned.mkdir()
+    (pinned / "MANIFEST.sha256").write_text("0" * 64 + "  stage1_fold0.txt\n")
+    (pinned / "stage1_fold0.txt").write_text("a model")
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "train_final.py"), "--from-run", "does_not_exist",
+                        "--out", str(pinned)], capture_output=True, text=True, timeout=120)
+    assert r.returncode != 0 and "pinned model set" in r.stderr
+    assert (pinned / "stage1_fold0.txt").read_text() == "a model"  # nothing was deleted
+
+
+# ---- the output location is checked before any work, and a failed write never leaves debris -------------------
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), reason="needs POSIX permissions, not root")
+def test_a_read_only_output_folder_is_refused_before_any_video_is_processed(tmp_path, tiny_bundle_dir, videos, caplog):
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    src = tmp_path / "in.json"
+    src.write_text(json.dumps([str(videos[0])]))
+    locked.chmod(0o555)
+    try:
+        with caplog.at_level(logging.INFO):
+            code = predict.main(["--batch", str(src), str(locked / "out.json"), "--models", str(tiny_bundle_dir),
+                                 "--workers", "1"])
+    finally:
+        locked.chmod(0o755)
+    assert code == predict.EXIT_INPUT
+    assert "cannot write to" in caplog.text and "processed" not in caplog.text
+    assert list(locked.iterdir()) == []
+
+
+def test_a_directory_at_the_output_path_is_refused_without_debris(tmp_path, tiny_bundle_dir, videos, caplog):
+    src, dst = tmp_path / "in.json", tmp_path / "result"
+    src.write_text(json.dumps([str(videos[0])]))
+    dst.mkdir()
+    code = predict.main(["--batch", str(src), str(dst), "--models", str(tiny_bundle_dir), "--workers", "1"])
+    assert code == predict.EXIT_INPUT and "is a directory" in caplog.text
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["in.json", "result"]
+
+
+def test_a_write_failure_after_processing_exits_5_and_removes_the_temporary_file(tmp_path, tiny_bundle_dir, videos,
+                                                                                caplog, monkeypatch):
+    src, dst = tmp_path / "in.json", tmp_path / "out.json"
+    src.write_text(json.dumps([str(videos[0])]))
+
+    def disk_full(a, b):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(predict.os, "replace", disk_full)
+    code = predict.main(["--batch", str(src), str(dst), "--models", str(tiny_bundle_dir), "--workers", "1"])
+    assert code == predict.EXIT_OUTPUT == 5
+    assert "cannot write" in caplog.text and "results are lost" in caplog.text
+    assert not dst.exists() and not list(tmp_path.glob("*.tmp"))
+
+
+def test_temporary_output_names_differ_between_processes(tmp_path, monkeypatch):
+    dst = tmp_path / "out.json"
+    names = set()
+    for pid in (101, 102, 103):
+        monkeypatch.setattr(predict.os, "getpid", lambda pid=pid: pid)
+        names.add(predict._tmp_path(dst).name)
+    assert len(names) == 3 and all(n.startswith("out.json.") and n.endswith(".tmp") for n in names)
+
+
+def test_a_second_writer_finishing_inside_the_first_writers_window_does_not_break_it(tmp_path, monkeypatch):
+    """Deterministic replay of the race: process 101 has written its temporary file and is about to rename it when
+    process 102 completes its whole write.  With one shared temporary name 101's rename then failed."""
+    dst = tmp_path / "out.json"
+    real_replace, depth = predict.os.replace, {"n": 0}
+
+    def replace_with_interference(src, to):
+        if depth["n"] == 0:
+            depth["n"] = 1
+            monkeypatch.setattr(predict.os, "getpid", lambda: 102)
+            predict._write_json_atomic(dst, ["second"])
+            monkeypatch.setattr(predict.os, "getpid", lambda: 101)
+        real_replace(src, to)
+
+    monkeypatch.setattr(predict.os, "getpid", lambda: 101)
+    monkeypatch.setattr(predict.os, "replace", replace_with_interference)
+    predict._write_json_atomic(dst, ["first"])
+    assert json.loads(dst.read_text()) == ["first"]  # the last writer to finish wins, and the file is complete
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_concurrent_runs_sharing_one_output_path_all_succeed(tmp_path, tiny_bundle_dir, videos):
+    """Three simultaneous batches write the same result file: each must exit 0 and the file must be complete."""
+    src, dst = tmp_path / "in.json", tmp_path / "out.json"
+    src.write_text(json.dumps([str(v) for v in videos]))
+    cmd = [sys.executable, str(ROOT / "predict.py"), "--batch", str(src), str(dst), "--models", str(tiny_bundle_dir),
+           "--workers", "1"]
+    procs = [subprocess.Popen(cmd, stderr=subprocess.PIPE, text=True) for _ in range(3)]
+    results = [(p.wait(timeout=180), p.stderr.read()) for p in procs]
+    assert [code for code, _ in results] == [0, 0, 0], results
+    out = json.loads(dst.read_text())
+    assert [o["id"] for o in out] == [str(v) for v in videos] and all(o["segments"] for o in out)
+    assert not list(tmp_path.glob("*.tmp"))
+

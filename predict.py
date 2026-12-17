@@ -16,6 +16,10 @@ supports two clearly documented modes and makes no claim to be the official cont
 
 Intervals are sorted, clipped to the video and never overlap.  No network is used.
 
+Concurrent runs are independent.  Each writes its result to its own temporary file (OUTPUT.<pid>.tmp) and renames
+it into place atomically, so a reader never sees a partial file.  Runs that share one OUTPUT path do not fail; the
+last to finish wins.  A run killed with SIGKILL can leave its OUTPUT.<pid>.tmp behind; it is safe to delete.
+
 Failure handling.  The bundle is validated before any video is touched.  A video that cannot be
 processed does not abort the batch: its entry gets "segments": [] plus
 "error": {"category": ..., "message": ...} and a log line on stderr.  Because an empty list is also a
@@ -23,9 +27,10 @@ legitimate prediction, failures are never silent: they are counted, summarised a
 status says whether the run can be trusted.
 
   exit 0  every video processed, or failures within --max-failure-rate (default 0.5)
-  exit 2  unusable arguments or input file (nothing was processed)
+  exit 2  unusable arguments, input file or output location (nothing was processed)
   exit 3  more than --max-failure-rate of the videos failed (output is still written)
   exit 4  the model bundle is missing, incomplete or incompatible (nothing was processed)
+  exit 5  every video was processed but the output file could not be written (the results are lost)
   exit 130 interrupted with Ctrl-C, exit 143 terminated by SIGTERM (no output written, workers stopped)
 """
 
@@ -53,6 +58,7 @@ from slacking.inference import InferenceError, ModelError, load_bundle, predict_
 log = logging.getLogger("predict")
 
 EXIT_OK, EXIT_INPUT, EXIT_FAILURES, EXIT_MODEL, EXIT_INTERRUPT, EXIT_TERMINATED = 0, 2, 3, 4, 130, 143
+EXIT_OUTPUT = 5
 
 _BUNDLE = None
 _TIMEOUT = 0.0
@@ -139,10 +145,34 @@ def _run_one(job: tuple[str, str]) -> dict:
     return {"id": vid, "segments": [], "error": {"category": category, "message": message}}
 
 
+def _tmp_path(dst: Path) -> Path:
+    """Per-process temporary name, so two runs that share an output path cannot trample each other's file."""
+    return dst.with_name(f"{dst.name}.{os.getpid()}.tmp")
+
+
 def _write_json_atomic(dst: Path, obj) -> None:
-    tmp = dst.with_name(dst.name + ".tmp")
-    tmp.write_text(json.dumps(obj))
-    os.replace(tmp, dst)
+    tmp = _tmp_path(dst)
+    try:
+        tmp.write_text(json.dumps(obj))
+        os.replace(tmp, dst)
+    except BaseException:  # never leave a half-written .tmp next to the destination
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _check_output_writable(dst: Path) -> None:
+    """Fail before any video is processed if the result file could not be written afterwards.
+
+    Without this a read-only folder, or a directory at the destination path, is only discovered once the whole
+    batch has run, and every result is lost."""
+    if dst.is_dir():
+        raise UsageError(f"output path {dst} is a directory")
+    probe = _tmp_path(dst)
+    try:
+        probe.write_text("")
+        probe.unlink()
+    except OSError as exc:
+        raise UsageError(f"cannot write to {dst.parent}: {exc}") from exc
 
 
 class _Terminated(BaseException):
@@ -305,6 +335,7 @@ def main(argv: list[str] | None = None) -> int:
             dst = Path(args.inputs[1])
             if not dst.resolve().parent.is_dir():
                 raise UsageError(f"output directory {dst.resolve().parent} does not exist")
+            _check_output_writable(dst)
     except UsageError as exc:
         log.error("%s", exc)
         return EXIT_INPUT
@@ -346,7 +377,11 @@ def main(argv: list[str] | None = None) -> int:
     except ModelError as exc:
         log.error("model bundle unusable: %s", exc)
         return EXIT_MODEL
-    _write_json_atomic(dst, out)
+    try:
+        _write_json_atomic(dst, out)
+    except OSError as exc:
+        log.error("cannot write %s: %s; the %d results are lost", dst, exc, len(out))
+        return EXIT_OUTPUT
     failed = Counter(o["error"]["category"] for o in out if "error" in o)
     n_failed = sum(failed.values())
     log.info("processed %d videos in %.1f s: %d ok, %d failed %s", len(out), time.perf_counter() - start,

@@ -31,7 +31,16 @@ def main() -> None:
     ap.add_argument("--from-run", required=True, help="stage-1 run directory under runs/ that fixes features, rounds and post-processing")
     ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--out", type=Path, default=ROOT / "models")
+    ap.add_argument("--replace-pinned-models", action="store_true",
+                    help="allow --out to be a directory that has a MANIFEST.sha256 (the submitted champion)")
     args = ap.parse_args()
+
+    # This script deletes every *.txt in --out before it trains anything, and --out defaults to the pinned champion.
+    # A mistaken run, or one that dies half way, would destroy it, so refuse unless that was asked for explicitly.
+    if (args.out / "MANIFEST.sha256").exists() and not args.replace_pinned_models:
+        sys.exit(f"{args.out} holds a pinned model set (MANIFEST.sha256) and would be deleted and retrained. Use "
+                 "--out for a new directory; to replace the champion on purpose pass --replace-pinned-models and "
+                 "write a new MANIFEST.sha256 afterwards.")
 
     run = ROOT / "runs" / args.from_run
     cfg = json.loads((run / "config.json").read_text())
