@@ -276,7 +276,9 @@ def inject(tmp_path, monkeypatch):
         "def patched(path, bundle, duration=None):\n"
         "    n = os.path.basename(str(path))\n"
         "    if n.startswith('crash'): os._exit(139)\n"
-        "    if n.startswith('hang'): time.sleep(10000)\n"
+        "    if n.startswith('hang'):\n"
+        f"        open(os.path.join({str(d)!r}, 'hanging_%d' % os.getpid()), 'w').close()  # readiness marker\n"
+        "        time.sleep(10000)\n"
         "    return _orig(path, bundle, duration)\n"
         "inf.predict_video = patched\n")
     monkeypatch.setenv("PYTHONPATH", f"{d}{os.pathsep}{ROOT}")
@@ -337,6 +339,19 @@ def _wait_for_children(proc, n, limit=30.0):
     return []
 
 
+def _wait_for_hangs(inject_dir, n, limit=60.0):
+    """Block until n videos are provably stuck in the injected hang (so a signal cannot land during start-up).
+
+    A fixed sleep is not enough: on a slow or loaded machine the imports and the model load alone can outlast it,
+    and the signal then hits the default handler before predict.py has installed its own."""
+    deadline = time.time() + limit
+    while time.time() < deadline:
+        if len(list(inject_dir.glob("hanging_*"))) >= n:
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"fewer than {n} videos reached the hang within {limit:.0f} s")
+
+
 def _alive(pids):
     return [p for p in pids if subprocess.run(["ps", "-p", str(p)], capture_output=True).returncode == 0]
 
@@ -351,7 +366,7 @@ def test_cancelling_a_running_batch_stops_everything_and_writes_nothing(tmp_path
     proc = subprocess.Popen([sys.executable, str(ROOT / "predict.py"), "--batch", str(src), str(dst), "--models",
                              str(tiny_bundle_dir), "--workers", workers], stderr=subprocess.DEVNULL)
     kids = _wait_for_children(proc, int(workers) if workers != "1" else 0)
-    time.sleep(3)  # let the workers start their first video
+    _wait_for_hangs(inject, 1)  # the first hanging video is running; start-up (imports, model load) is over
     proc.send_signal(sig)
     try:
         assert proc.wait(timeout=30) == code
@@ -375,7 +390,7 @@ def test_workers_exit_when_the_parent_is_killed(tmp_path, tiny_bundle_dir, clips
     proc = subprocess.Popen([sys.executable, str(ROOT / "predict.py"), "--batch", str(src), str(dst), "--models",
                              str(tiny_bundle_dir), "--workers", "2"], stderr=subprocess.DEVNULL)
     kids = _wait_for_children(proc, 2)
-    time.sleep(3)
+    _wait_for_hangs(inject, 2)
     assert kids
     proc.kill()
     proc.wait()

@@ -131,3 +131,11 @@ applies it and was tested from an empty directory. Reproducibility is claimed on
 ## D28. Visuals contain no video frames
 The training videos show other people's screens and the data may not be published, so the README figure is drawn from
 model output only (out-of-fold probabilities, predicted and labelled intervals).
+## D29. The macOS CI failure was a test race, fixed in the test (Stage 12)
+The CI run on dc8bbc5 did not end "cancelled": macOS ran to completion and failed 2 of 222 tests, the single-worker
+cancel cases (SIGTERM gave -15, SIGINT gave exit 1). The test sent the signal after a fixed 3 s sleep, but with one
+worker there is no child process to wait for, and imports plus model load take about 1 s on an idle M-series laptop
+and longer on a loaded runner, so the signal arrived before `predict.py` had installed its handlers. Reproduced
+locally by loading all cores (old test: exit 1, expected 130, same as CI; new test: passes). The test now waits for
+a marker file written by the injected hang. `predict.py` is unchanged: a signal during the first second of start-up
+still ends the process by the default handler, which a shell reports as 130 or 143 anyway.

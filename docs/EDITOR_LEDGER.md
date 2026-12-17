@@ -219,3 +219,13 @@ Saves (helper log):
 | 2026-12-16 21:43:39 | docs/EDITOR_LEDGER.md | 34b3d3abac7d |
 | 2026-12-16 21:56:14 | slacking/inference.py (truncation warning) | e7f5d04078fa |
 | 2026-12-16 21:58:03 | tests/test_hardening.py (truncation test appended) | e647457289b1 |
+
+## Stage 12 continuation (2026-12-17)
+
+Method change: from here on, project files are edited with the Claude Code extension's own Edit tool inside the
+VS Code workspace. There is no clipboard, AppleScript or keystroke injection any more. These edits are made by the
+assistant, not typed by the author; see docs/STAGE11_SUBMISSION_READINESS.md for what that means for Hackatime hours.
+
+| time | file | change | sha (first 12) |
+|---|---|---|---|
+| 2026-12-17 18:49 | tests/test_hardening.py | cancel tests wait for a readiness marker instead of `sleep(3)` (macOS CI failure, see DECISION_LOG) | b5fd03a0ee96 |
