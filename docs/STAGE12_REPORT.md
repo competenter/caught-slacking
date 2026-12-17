@@ -14,7 +14,7 @@ marked BLOCKED or NOT VERIFIED need something that was not available in this ses
 
 | workstream | status | one line |
 |---|---|---|
-| A CI and repository | PASS WITH DOCUMENTED LIMITATIONS | the "cancelled" macOS run was really 2 failed tests (a test race, fixed); macOS for the latest commits is NOT VERIFIED because hosted macOS runners were unavailable |
+| A CI and repository | PASS WITH DOCUMENTED LIMITATIONS | the "cancelled" macOS run was really 2 failed tests (a test race, fixed); Ubuntu and macOS both passed on 85ce64b; hosted macOS runners are sometimes unavailable, which shows as cancelled |
 | B source audit | PASS WITH DOCUMENTED LIMITATIONS | every file listed in the brief read; 4 defects fixed, others documented |
 | C adversarial and concurrency | PASS | 16 tests added; real-process cancellation, crashes, concurrent runs, odd inputs |
 | D clean install and portability | PASS WITH DOCUMENTED LIMITATIONS | fresh clone installs and passes on macOS; Linux findings below; real x86-64 videos NOT VERIFIED |
@@ -34,8 +34,9 @@ writes (D29).
 
 Later runs: 1b92a73 passed on Ubuntu (235 passed, 1 skipped, 59 s) and macOS (235 passed, 1 skipped, 130 s).
 For b61d0c8 the macOS job was cancelled twice with "The job was not acquired by Runner of type hosted even after
-multiple attempts" and a notice that macOS arm64 runners are capacity constrained (D35). No test ran. The latest
-commit's macOS result is recorded in the final section when it arrives.
+multiple attempts" and a notice that macOS arm64 runners are capacity constrained (D35). No test ran. Both jobs then
+passed on 85ce64b: Ubuntu 236 passed and 1 skipped in 66 s, macOS 236 passed and 1 skipped in 142 s. The commit that
+adds this report and a test (22e29df) was pushed last; its run had not finished when this was written.
 
 ## B. Source audit
 
@@ -93,6 +94,8 @@ No test was weakened or removed.
 * **Decoding depends on the CPU.** On a deterministic lossless synthetic clip (`scripts/platform_parity.py`, run in CI
   on both OSes) Linux arm64 equals macOS arm64 bit for bit, while x86-64 differs in 4.8% of grey thumbnail pixels (by
   one level) and 12 change statistics (relative 1e-4 to 3e-3). Probabilities on the clip differ by at most 0.008.
+  The macOS CI runner decodes identically to the development Mac, yet the same 7 cluster-distance columns differ
+  (probabilities by up to 0.006), so even two macOS machines are not bit-identical in those columns.
 * Effect on real videos is **emulated, not measured**: on 606 videos, a different PCA algorithm changed no interval;
   x86-style drift changed the intervals of 3 videos (10.5 s of 1,405 predicted seconds, at most 4.5 s in one) and moved
   F1 by about -0.003. A first emulation with independent noise per frame gave -0.015 and was discarded because it broke
@@ -166,5 +169,5 @@ Open points for the participant:
 1. Official contract, limits and the end-to-end submission test (G).
 2. Real-video check on x86-64 (D); the estimated effect is small but it is an estimate.
 3. Screenshot, Hackatime attribution, Lapse links (participant).
-4. macOS CI on the final commit, if the hosted runner stays unavailable.
+4. CI result for the final commit (22e29df), which was still running when this was written.
 5. The five-hour requirement.
