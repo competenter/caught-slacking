@@ -3,6 +3,11 @@
 Engineering stage: no model changes. Measured on 2026-12-16 on an 11-core Apple Silicon Mac (18 GB).
 Statuses: PASS, PASS WITH DOCUMENTED LIMITATIONS, BLOCKED, NOT VERIFIED.
 
+> **Superseded in Stage 12 (2026-12-17), see STAGE12_REPORT.md:** the performance table below predates the
+> decoder change (now 22, 38, 51 and 52 times real time at 1, 2, 4 and 8 workers); "about 515 MB per process" is
+> only typical, memory is about 1.1 MB per video-second (1.8 GB for the longest video); "Linux not tried" and the
+> unreviewed `features.py`, `stacking.py` and training scripts have since been done; the test count is 239.
+
 ## Summary
 
 | item | status | evidence |

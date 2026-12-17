@@ -409,6 +409,22 @@ def test_cancelling_a_running_batch_stops_everything_and_writes_nothing(tmp_path
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize("sig,code", [(signal.SIGINT, 130), (signal.SIGTERM, 143)])
+def test_cancelling_a_single_video_run_exits_with_the_documented_code(tiny_bundle_dir, clips, inject, sig, code):
+    """Single-video mode has its own signal handling (no batch, no workers): nothing may reach stdout."""
+    proc = subprocess.Popen([sys.executable, str(ROOT / "predict.py"), str(clips["hang_1"]), "--models",
+                             str(tiny_bundle_dir)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    try:
+        _wait_for_hangs(inject, 1)
+        proc.send_signal(sig)
+        out, _ = proc.communicate(timeout=30)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == code and out == ""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
 def test_workers_exit_when_the_parent_is_killed(tmp_path, tiny_bundle_dir, clips, inject):
     src, dst = tmp_path / "jobs.json", tmp_path / "out.json"
     src.write_text(json.dumps([str(clips["hang_1"]), str(clips["hang_1"])]))

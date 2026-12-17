@@ -101,6 +101,23 @@ missing or incompatible, 5 every video was processed but the output file could n
 130 interrupted with Ctrl-C and 143 terminated by SIGTERM (no output is written and the workers stop).
 `--video-timeout SECONDS` limits one video. Runs may share an output path; the last to finish wins.
 
+Example, copied from a real run of the shipped model on a synthetic 60 s clip (a frozen picture for 30 s, then
+changing content; the clip is made by `tests/conftest.py`, not taken from the training data), with a second,
+missing file in the batch to show an error record:
+
+```text
+$ python predict.py demo.mp4
+{"segments": [[0.0, 31.5]]}
+
+$ python predict.py --batch in.json out.json --workers 2 ; echo "exit $?"
+video failed id=missing.mp4 category=input reason=missing.mp4: file not found
+INFO predict: processed 2 videos in 1.6 s: 1 ok, 1 failed {'input': 1}
+exit 0
+
+$ cat out.json
+[{"id": "demo.mp4", "segments": [[0.0, 31.5]]}, {"id": "missing.mp4", "segments": [], "error": {"category": "input", "message": "missing.mp4: file not found"}}]
+```
+
 **The interface is provisional.** The organisers have not published how `predict.py` is called, what it
 receives, or the time and memory limits, so the command line above is this repository's own convention,
 not the official contract. `predict.py` is a thin adapter around `slacking/inference.py` and is the only
@@ -132,7 +149,7 @@ than two hours.
 ## Tests
 
 ```bash
-pytest          # 237 tests, about 1 minute, no competition data needed
+pytest          # 239 tests, about 1 minute, no competition data needed
 ```
 
 On GitHub Actions the suite takes about 1 minute on Ubuntu and 2 minutes on macOS. One test is skipped

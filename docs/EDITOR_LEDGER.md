@@ -193,7 +193,7 @@ Incidents, in the order they happened:
   counted as repository work. The repository stayed clean (`git status` empty, HEAD equal to origin/main).
   The changes were then re-entered through VS Code. The scratchpad is used only to stage clipboard content.
 * The first paste attempt of `slacking/inference.py` changed nothing: the window title matched, but keyboard
-  focus was in the Claude Code panel (another editor group), so Cmd+A / Cmd+V did not reach the editor. The
+  focus was in the coding-assistant panel (another editor group), so Cmd+A / Cmd+V did not reach the editor. The
   byte comparison caught it (11359 bytes on disk against 16531 staged). The helper now moves focus into the
   editor group through the Command Palette ("View: Focus Active Editor Group") before pasting.
 * `tests/test_hardening.py` was created in VS Code (Cmd+N, then Cmd+S and the Save dialog, name and folder
@@ -222,8 +222,8 @@ Saves (helper log):
 
 ## Stage 12 continuation (2026-12-17)
 
-Method change: from here on, project files are edited with the Claude Code extension's own Edit tool inside the
-VS Code workspace. There is no clipboard, AppleScript or keystroke injection any more. These edits are made by the
+Method change: from here on, project files are edited with the editor extension's own Edit and Write tools inside
+the VS Code workspace. There is no clipboard, AppleScript or keystroke injection any more. These edits are made by the
 assistant, not typed by the author; see docs/STAGE11_SUBMISSION_READINESS.md for what that means for Hackatime hours.
 
 | time | file | change | sha (first 12) |
@@ -231,9 +231,10 @@ assistant, not typed by the author; see docs/STAGE11_SUBMISSION_READINESS.md for
 | 2026-12-17 18:49 | tests/test_hardening.py | cancel tests wait for a readiness marker instead of `sleep(3)` (macOS CI failure, see DECISION_LOG D29) | b5fd03a0ee96 |
 
 The following were edited later the same day (between about 18:55 and 20:05) and are hashed together at 20:08, after
-the owner's review of the diffs and two review points (a scoped thread-limit lock and a deterministic test for the
-concurrent-write race). The owner inspected the diffs in VS Code's diff editor; my own review of each change was
-done with `git diff` in a terminal, not in the VS Code diff view. Decisions D30 to D32 in DECISION_LOG.md.
+the owner's approval, which came with two review points (a scoped thread-limit lock and a deterministic test for the
+concurrent-write race; both were then done). The diffs were opened in VS Code's diff editor for the owner; my own
+review of each change was done with `git diff` in a terminal, not in the VS Code diff view. Decisions D30 to D32 in
+DECISION_LOG.md.
 
 | time (hashed) | file | change | sha (first 12) |
 |---|---|---|---|
@@ -245,7 +246,7 @@ done with `git diff` in a terminal, not in the VS Code diff view. Decisions D30 
 | 2026-12-17 20:08 | tests/test_features.py | 4 thread-count cases, a lock-overlap test and a concurrent-build test | 969b15c714b4 |
 | 2026-12-17 20:08 | tests/test_predict_cli.py | output-path, write-failure, temporary-name, interleaved-writer and concurrent-run tests; train_final guard test | 309f79ca9415 |
 
-These edits were made with the Claude Code extension's Edit tool inside the VS Code workspace, not typed by the author.
+These edits were made with the editor extension's Edit tool inside the VS Code workspace, not typed by the author.
 
 | time (hashed) | file | change | sha (first 12) |
 |---|---|---|---|
@@ -262,3 +263,15 @@ Edited between about 20:35 and 21:04 with the same tool (Edit); hashes taken at 
 | 2026-12-17 21:04 | tests/test_hardening.py | process helpers no longer need `pgrep` or `ps` (`/proc` fallback, `os.kill(pid, 0)`) | 8333f5708188 |
 | 2026-12-17 21:04 | scripts/setup_env.sh | on Linux, stops with an instruction when the OpenMP runtime (libgomp1) is missing | c486a9094ba5 |
 | 2026-12-17 21:04 | README.md | install and platform table, exit codes, re-measured performance and memory, test counts, new limitations | 74b8bcbef86b |
+
+Edited between about 21:08 and 21:13 (Edit tool; the new report file with Write); hashes taken at 21:13. The ledger
+itself was also edited here (assistant name removed from three lines, the review wording above corrected), so it has no
+hash of its own in this table.
+
+| time (hashed) | file | change | sha (first 12) |
+|---|---|---|---|
+| 2026-12-17 21:13 | tests/test_hardening.py | single-video Ctrl-C and SIGTERM test | 4dca9fbe0473 |
+| 2026-12-17 21:13 | README.md | genuine example transcript, test count 239 | 30251da5e4fc |
+| 2026-12-17 21:13 | docs/STAGE12_REPORT.md | new: the Stage 12 completion report | 6646688a3518 |
+| 2026-12-17 21:13 | docs/FINAL_READINESS_REPORT.md | runtime, memory, Linux, Hackatime and Stage 12 rows | 4effc0d86999 |
+| 2026-12-17 21:13 | docs/STAGE11_SUBMISSION_READINESS.md | note that Stage 12 supersedes its performance and "not done" statements | c7757be7db4d |
