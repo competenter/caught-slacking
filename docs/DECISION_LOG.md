@@ -161,3 +161,35 @@ path no longer fail (last to finish wins; a SIGKILL'd run can leave its own temp
 ## D32. train_final.py cannot silently destroy the champion (Stage 12)
 The script deleted every `*.txt` in `--out` before training, and `--out` defaults to `models/`. It now refuses a
 directory that has a MANIFEST.sha256 unless `--replace-pinned-models` is given.
+## D33. Peak memory is about 1.1 MB per video-second; one temporary was trimmed (Stage 12)
+Measured on the longest training video (1,420 s): 2,075 MB peak, of which `build_features` accounted for 1,425 MB of
+temporaries (its output is 4 MB). The largest was the grey-level histogram, which built an int64 index array for the
+whole video and then a second one when adding the per-step offset. Counting in blocks of 256 steps gives the same
+integers: the SHA-256 of the full feature matrix is identical for all 6,060 cached videos before and after. The
+longest video now peaks at 1,771 MB. Not done: the remaining temporaries (float32 copies of the grey and colour
+arrays, int16 differences) could be trimmed too, but chunking float reductions risks changing bits, so they stay.
+Memory does not grow across a run of videos (RSS levelled off at 460 to 510 MB over 30 videos). Eight workers on
+1,400 s videos would need about 14 GB, which the README now states.
+## D34. Linux compatibility: what was verified and what was not (Stage 12)
+* `import lightgbm` fails on minimal Linux (`python:3.12-slim`) because the wheel does not bundle libgomp; the README
+  said it did. The Ubuntu CI image happens to have it. The setup script now stops with the install command, and the
+  README says so.
+* The tests shelled out to `pgrep` and `ps`, which that image lacks (5 tests failed there). The helpers are portable now.
+  Result: 236 passed, 1 skipped (a permissions test cannot run as root) on Linux arm64 in Docker.
+* A deterministic lossless synthetic clip (`scripts/platform_parity.py`) shows decoding depends on the CPU, not the
+  OS: Linux arm64 equals macOS arm64 bit for bit; the x86-64 CI runner differs in 4.8% of grey thumbnail pixels
+  (by one level) and 12 change statistics (relative 1e-4 to 3e-3). Above decode, 7 cluster-distance columns still
+  differ between Linux and macOS arm64 because they divide by a distance of about 1e-6 (D30). Probabilities on
+  that clip differ by at most 0.007 (arm64) and 0.008 (x86-64).
+* Effect on real videos, emulated on 606 of the 6,060 cached videos: a different PCA algorithm changes no interval;
+  x86-style decode drift (the measured pixel and statistic differences, applied as a deterministic function of local
+  content so that identical frames stay identical) changes the intervals of 3 videos, 10.5 s of 1,405 predicted
+  seconds, F1 -0.0025 in sample. A first emulation with independent random noise per frame gave 14 videos and -0.015;
+  it was wrong because it made identical frames differ, which a deterministic scaler never does, and is not used.
+* Not verified: real videos on real x86-64 (QEMU emulation of amd64 under Docker crashes with a segmentation fault on
+  this machine, and Rosetta is a Docker Desktop setting that was not changed), so the effect above is an estimate.
+* Not changed: forcing bit-exact scaling, or retraining on Linux features. Either alters the champion's inputs.
+## D35. A hosted macOS runner is not always available (Stage 12)
+The run for b61d0c8 shows macOS as cancelled twice, with the annotation "The job was not acquired by Runner of type
+hosted even after multiple attempts" and a notice that macOS arm64 runners are capacity constrained. No test ran,
+so this is not a test result. macOS passed on the previous commit (1b92a73, 235 passed).

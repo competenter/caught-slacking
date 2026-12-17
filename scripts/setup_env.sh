@@ -6,8 +6,8 @@
 #
 # On macOS the LightGBM wheel needs an OpenMP runtime (libomp).  If Homebrew's is installed nothing more
 # is needed.  Otherwise this script points the venv's copy of lib_lightgbm.dylib at the libomp that the
-# scikit-learn wheel already bundles (docs/DECISION_LOG.md, D2).  Only the venv is modified.  Linux wheels
-# bundle their own OpenMP and need no patch.
+# scikit-learn wheel already bundles (docs/DECISION_LOG.md, D2).  Only the venv is modified.  Linux wheels do
+# NOT bundle OpenMP: a minimal image needs the system package libgomp1 (checked below).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -25,6 +25,13 @@ if [ "$(uname)" = "Darwin" ] && ! "$VENV/bin/python" -c "import lightgbm" 2>/dev
   echo "pointing LightGBM at $omp"
   install_name_tool -add_rpath "$omp" "$lib"
   codesign --force --sign - "$lib"
+fi
+
+if [ "$(uname)" = "Linux" ] && ! "$VENV/bin/python" -c "import lightgbm" 2>/dev/null; then
+  # The manylinux LightGBM wheel does not bundle OpenMP; minimal images (python:3.12-slim) lack it.
+  echo "LightGBM cannot load. On Linux it needs the OpenMP runtime: apt-get install libgomp1 (Debian/Ubuntu)" \
+       "or dnf install libgomp (Fedora/RHEL), then run this script again." >&2
+  exit 1
 fi
 
 "$VENV/bin/python" - <<'PY'

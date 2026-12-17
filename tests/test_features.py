@@ -114,6 +114,27 @@ def test_the_thread_limit_is_never_entered_by_two_python_threads_at_once(monkeyp
     assert state["max_inside"] == 1
 
 
+def test_grey_level_entropy_is_exact_across_the_internal_blocks_of_steps():
+    """The histogram is counted in blocks of 256 steps to bound memory; 600 steps cross two block boundaries."""
+    from slacking.decode import STAT_NAMES
+
+    rng = np.random.default_rng(3)
+    T = 600
+    gray = rng.integers(0, 256, (T, 90, 160), dtype=np.uint8)
+    gray[100:300] = 17                      # constant steps: all pixels in one bin, entropy exactly 0
+    arrays = {"gray": gray, "rgb": rng.integers(0, 256, (T, 36, 64, 3), dtype=np.uint8),
+              "stats": np.zeros((T, len(STAT_NAMES)), np.float32)}
+    meta = {"avg_fps": 10.0, "width": 160, "height": 90, "n_frames": T}
+    X, names = build_features(arrays, meta, {"duration": T * 0.5, "host": "", "ext": ".mp4"})
+    expected = np.empty(T)
+    for t in range(T):
+        p = np.bincount((gray[t] // 16).ravel(), minlength=16) / (90 * 160)
+        expected[t] = -(p * np.log(np.maximum(p, 1e-12))).sum()
+    got = X[:, names.index("app_entropy")]
+    assert np.array_equal(got, expected.astype(np.float32))
+    assert (got[100:300] == 0).all() and (got[:100] > 2.7).all()
+
+
 def test_concurrent_feature_building_matches_serial_and_leaves_thread_limits_unchanged():
     import threading
 

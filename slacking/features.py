@@ -209,8 +209,15 @@ def build_features(arrays: dict[str, np.ndarray], meta: dict, info: dict) -> tup
     C.add("app_bright_std", gf.std(axis=(1, 2)))
     C.add("app_dark_frac", (gray < 40).mean(axis=(1, 2)))
     C.add("app_light_frac", (gray > 215).mean(axis=(1, 2)))
-    bins = (gray // 16).reshape(T, -1).astype(np.int64) + 16 * idx[:, None]
-    p = np.bincount(bins.ravel(), minlength=16 * T).reshape(T, 16) / (gray.shape[1] * gray.shape[2])
+    # 16-level grey histogram per step, counted in blocks of steps: one int64 index array for the whole video was
+    # 327 MB at 1,400 s, and adding the per-step offset made a second copy.  The counts are exact integers, so the
+    # result is identical to counting everything at once.
+    counts = np.empty((T, 16), np.int64)
+    for lo in range(0, T, 256):
+        blk = gray[lo:lo + 256]
+        cells = (blk // 16).reshape(len(blk), -1).astype(np.int64) + 16 * np.arange(len(blk))[:, None]
+        counts[lo:lo + 256] = np.bincount(cells.ravel(), minlength=16 * len(blk)).reshape(len(blk), 16)
+    p = counts / (gray.shape[1] * gray.shape[2])
     ent = -(p * np.log(np.maximum(p, 1e-12))).sum(axis=1)
     C.add("app_entropy", ent)
     gx = np.abs(np.diff(g, axis=2))

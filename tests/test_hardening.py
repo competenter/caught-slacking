@@ -328,11 +328,27 @@ def test_per_video_timeout_stops_a_stalled_worker(tmp_path, tiny_bundle_dir, cli
     assert out[0]["error"]["category"] == "timeout" and "error" not in out[1]
 
 
+def _children_of(pid):
+    """Direct children of a process: `pgrep -P` where it exists, else /proc (minimal Linux images have no procps)."""
+    if shutil.which("pgrep"):
+        return [int(x) for x in subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()]
+    kids = []
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            try:
+                stat = Path(f"/proc/{entry}/stat").read_text()
+            except OSError:  # the process ended while we looked
+                continue
+            if int(stat.rsplit(")", 1)[1].split()[1]) == pid:  # fields after the command: state, ppid, ...
+                kids.append(int(entry))
+    return kids
+
+
 def _wait_for_children(proc, n, limit=30.0):
     """PIDs of the batch's child processes once at least n exist (they take a moment to spawn)."""
     deadline = time.time() + limit
     while time.time() < deadline:
-        kids = [int(x) for x in subprocess.run(["pgrep", "-P", str(proc.pid)], capture_output=True, text=True).stdout.split()]
+        kids = _children_of(proc.pid)
         if len(kids) >= n:
             return kids
         time.sleep(0.2)
@@ -353,7 +369,16 @@ def _wait_for_hangs(inject_dir, n, limit=60.0):
 
 
 def _alive(pids):
-    return [p for p in pids if subprocess.run(["ps", "-p", str(p)], capture_output=True).returncode == 0]
+    out = []
+    for p in pids:
+        try:
+            os.kill(p, 0)  # signal 0 only checks that the process exists
+        except ProcessLookupError:
+            continue
+        except PermissionError:  # exists, owned by someone else
+            pass
+        out.append(p)
+    return out
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")

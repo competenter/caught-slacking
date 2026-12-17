@@ -251,3 +251,14 @@ These edits were made with the Claude Code extension's Edit tool inside the VS C
 |---|---|---|---|
 | 2026-12-17 20:20 | scripts/platform_parity.py | new file (created with the extension's Write tool, then corrected with Edit): fingerprints decode, features and champion probabilities on a deterministic lossless synthetic clip | faf5ed3ab5a6 |
 | 2026-12-17 20:20 | .github/workflows/ci.yml | runs the parity probe on both operating systems and uploads its arrays as artifacts | 1a8d7488b15b |
+
+Edited between about 20:35 and 21:04 with the same tool (Edit); hashes taken at 21:04. As before, my own review was
+`git diff` in a terminal, not the VS Code diff view.
+
+| time (hashed) | file | change | sha (first 12) |
+|---|---|---|---|
+| 2026-12-17 21:04 | slacking/features.py | grey-level histogram counted in blocks of 256 steps (same integers, about 300 MB less peak memory on the longest video) | fd5fd0b3e937 |
+| 2026-12-17 21:04 | tests/test_features.py | histogram-block exactness test | 11872abf4056 |
+| 2026-12-17 21:04 | tests/test_hardening.py | process helpers no longer need `pgrep` or `ps` (`/proc` fallback, `os.kill(pid, 0)`) | 8333f5708188 |
+| 2026-12-17 21:04 | scripts/setup_env.sh | on Linux, stops with an instruction when the OpenMP runtime (libgomp1) is missing | c486a9094ba5 |
+| 2026-12-17 21:04 | README.md | install and platform table, exit codes, re-measured performance and memory, test counts, new limitations | 74b8bcbef86b |

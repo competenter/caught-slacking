@@ -42,7 +42,7 @@ Details and the decisions behind them: `docs/MODEL_ARCHITECTURE.md`, `docs/DECIS
 
 All splits are by participant, so no person appears on both sides. A lockbox of 15% of participants is
 never trained on or tuned against (it was scored twice, to check one rejected idea and the inference
-  alignment, and nothing was tuned on it); the rest are split into 5 folds with three independent seeds
+alignment, and nothing was tuned on it); the rest are split into 5 folds with three independent seeds
 (`data/folds.json`). Post-processing is tuned inside the folds (nested), so the reported F1 is an honest
 estimate.
 
@@ -67,10 +67,24 @@ guaranteed to behave identically with the versions they were built with.
 scripts/setup_env.sh        # creates .venv, installs the pins, checks the imports
 ```
 
-On macOS without Homebrew's `libomp`, LightGBM cannot load; the script points the venv's copy of the
-library at the OpenMP runtime bundled with scikit-learn (`docs/DECISION_LOG.md`, D2). Linux wheels need
-no patch. Installing the pins into a new environment, running the tests and reproducing the model's
-output on 24 real videos was verified on macOS arm64 / Python 3.12.
+LightGBM needs an OpenMP runtime that its wheel does not carry:
+
+* **macOS** without Homebrew's `libomp`: the script points the venv's copy of the library at the OpenMP
+  runtime bundled with scikit-learn (`docs/DECISION_LOG.md`, D2).
+* **Linux**: install the system package first (`apt-get install libgomp1`, or `dnf install libgomp`). Minimal
+  images such as `python:3.12-slim` do not have it and `import lightgbm` fails with
+  `libgomp.so.1: cannot open shared object file`; the script stops with that instruction.
+
+What has actually been run (Python 3.12, the pinned versions):
+
+| platform | installs with `scripts/setup_env.sh` | tests | where |
+|---|---|---|---|
+| macOS arm64 (the development machine) | yes | all pass | local |
+| Ubuntu x86-64 | yes | all pass | GitHub Actions on every push |
+| macOS arm64 | yes | all pass | GitHub Actions; the hosted macOS runner is sometimes unavailable, and such a job shows as cancelled |
+| Linux arm64, `python:3.12-slim` | yes, after `apt-get install libgomp1` | all pass (one test skips when run as root) | local Docker |
+
+Predictions are not bit-identical across CPU architectures; see Limitations.
 
 ## Predict
 
@@ -81,9 +95,11 @@ python predict.py --batch in.json out.json --workers 8   # in.json: paths, or {"
 
 Everything runs offline. A video that cannot be processed gets `"segments": []` plus an `"error"` entry
 (category and message) and does not stop the batch. Failures are counted and reported, and the exit code
-says whether the run can be trusted: 0 success, 2 bad arguments or input, 3 more than half the videos
-failed (`--max-failure-rate`), 4 the model files are missing or incompatible. `--video-timeout SECONDS`
-limits one video.
+says whether the run can be trusted: 0 success, 2 bad arguments, input list or output location (checked
+before any work starts), 3 more than half the videos failed (`--max-failure-rate`), 4 the model files are
+missing or incompatible, 5 every video was processed but the output file could not be written,
+130 interrupted with Ctrl-C and 143 terminated by SIGTERM (no output is written and the workers stop).
+`--video-timeout SECONDS` limits one video. Runs may share an output path; the last to finish wins.
 
 **The interface is provisional.** The organisers have not published how `predict.py` is called, what it
 receives, or the time and memory limits, so the command line above is this repository's own convention,
@@ -96,16 +112,31 @@ Measured on an 11-core Apple Silicon Mac with 24 videos (1,062 s of footage), `s
 
 | workers | 1 | 2 | 4 | 8 |
 |---|---|---|---|---|
-| speed (x real time) | 14 | 25 | 36 | 41 |
+| wall time (s) | 48.3 | 27.6 | 20.8 | 20.4 |
+| speed (x real time) | 22 | 38 | 51 | 52 |
 
-Decoding is 98.6% of the time, feature extraction 1.3%, the model 0.1% and post-processing under 0.1%.
-Peak memory is about 0.5 GB per worker. Speed stops improving beyond about 4 to 6 workers on this machine.
+(Re-measured on 2026-12-17. The first measurements, 14, 25, 36 and 41 times real time, predate the decoder
+change that reuses one scaler per output size, which is about 1.6 times faster with identical output.)
+
+Decoding is 97.8% of the time, feature extraction 2.0%, the model 0.1% and post-processing under 0.1%.
+Speed stops improving beyond about 4 workers on this machine.
+
+**Memory depends on the length of the video**, because the whole video is held as thumbnails and features
+while it is processed: about 230 MB for the loaded models plus roughly 1.1 MB per second of video. Typical
+videos (median 43 s, mean 62 s) peak at 300 to 550 MB; the longest training video (1,420 s) peaks at about
+1.8 GB (2.1 GB before the grey-level histogram was counted in blocks, which gives the same numbers). Eight
+workers that each hold a video that long would need about 14 GB. Over 30 videos in a row the resident size
+levelled off at 460 to 510 MB, so memory does not grow without bound. `inference.py` refuses videos longer
+than two hours.
 
 ## Tests
 
 ```bash
-pytest          # 131 tests, about 10 s, no competition data needed
+pytest          # 237 tests, about 1 minute, no competition data needed
 ```
+
+On GitHub Actions the suite takes about 1 minute on Ubuntu and 2 minutes on macOS. One test is skipped
+without `train.json`, and one more when run as root (it checks a read-only folder).
 
 They cover the official metric, decoding, feature alignment and ordering, bundle loading and
 compatibility checks, hostile inputs (missing, empty, corrupt and videoless files, very short videos),
@@ -120,7 +151,16 @@ exit codes, and a checksum manifest that pins the shipped model files.
 * Some videos with unfocused time get no prediction at all: 639 labelled-positive videos in the
   out-of-fold analysis, which is where most missed seconds come from. The third example is one.
 * Estimated F1 on unseen people is about 0.62 with a wide margin of error.
-* The hidden test set's run-time and memory limits are unknown; the speeds above are for one machine.
+* The hidden test set's run-time and memory limits are unknown; the speeds above are for one machine, and
+  a very long video needs about 1.1 MB of memory per second (see Performance).
+* Predictions are not bit-identical across CPU architectures. The decoder rounds some grey levels
+  differently on x86-64 than on arm64 (4.8% of thumbnail pixels differ by one level on a synthetic clip,
+  compared on the same lossless video; macOS and Linux on arm64 decode identically). The model was
+  trained on arm64 features. Emulating that drift on 606 real videos changed the intervals of 3 of them
+  (10.5 s of 1,405 predicted seconds, at most 4.5 s in one video) and moved F1 by about -0.003. This is an
+  emulation: the model has not been run on real videos on an x86-64 machine.
+* A still image (PNG, JPEG, GIF) is accepted as a one-frame video and gets an empty prediction without a
+  warning.
 
 ## Repository layout
 
