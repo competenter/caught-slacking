@@ -1,7 +1,17 @@
 #!/usr/bin/env python
 """Predict unfocused intervals for timelapse videos.
 
-PROVISIONAL INTERFACE.  The organisers have not published how predict.py is called or what input it
+OFFICIAL SCORING-BOX MODE (no arguments, or --box):
+
+  python predict.py [--box] [--model x3|lgb] [--workers N]
+
+  Reads test/videos.csv, test/embeddings.npz and test/frames/<id>/*.jpg beside this file, runs the X3 model from
+  bundle_x3/ (or, with --model lgb, its LightGBM component alone) and writes predictions.csv (columns id,start,end,
+  seconds) beside this file, and also into the working directory when that is a different directory (the
+  organisers do not say where it is read from). Implementation: bt/box.py.  Exit 0, or 2 with nothing written when
+  the inputs or the bundle are unusable.
+
+LEGACY PROVISIONAL INTERFACE (the Stage 12 video-file model in models/).  The organisers have not published how predict.py is called or what input it
 receives ("what your code gets and how it runs comes with shipping").  Until they do, this script
 supports two clearly documented modes and makes no claim to be the official contract:
 
@@ -310,6 +320,10 @@ def run_batch(jobs, models: str, workers: int, timeout: float) -> list[dict]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    args_in = sys.argv[1:] if argv is None else list(argv)
+    if not args_in or args_in[0] in ("--box", "--model", "--test-dir", "--bundle", "--out"):
+        from bt import box  # imported only here, so the legacy video path never needs it
+        return box.main(args_in[1:] if args_in and args_in[0] == "--box" else args_in, root=ROOT)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("inputs", nargs="+", help="VIDEO, or INPUT.json OUTPUT.json with --batch")
     ap.add_argument("--batch", action="store_true")
