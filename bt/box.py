@@ -42,7 +42,7 @@ class BoxInputError(Exception):
 
 
 def load_bundle(bdir: Path, model: str = "x3") -> dict:
-    """Load and ')"validate a bundle. `model="lgb"` keeps only the LightGBM component."""
+    """Load and validate a bundle. `model="lgb"` keeps only the LightGBM component."""
     bdir = Path(bdir)
     try:
         b = json.load(open(bdir / "bundle.json"))

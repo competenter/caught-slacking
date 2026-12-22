@@ -276,3 +276,15 @@ hash of its own in this table.
 | 2026-12-17 21:13 | docs/FINAL_READINESS_REPORT.md | runtime, memory, Linux, Hackatime and Stage 12 rows | 4effc0d86999 |
 | 2026-12-17 21:13 | docs/STAGE11_SUBMISSION_READINESS.md | note that Stage 12 supersedes its performance and "not done" statements | c7757be7db4d |
 | 2026-12-17 21:15 | docs/STAGE12_REPORT.md | CI results for 85ce64b and the macOS-runner probe comparison added (supersedes the 21:13 hash above) | 79d3bfd122f9 |
+
+## X3 bundle hardening (2026-12-22)
+
+Edited with the Edit tool; the new test file with Write. No model file, no prediction code and no requirements.txt change.
+Committed together, on top of 4ff6180, after the participant's approval.
+
+| time (hashed) | file | change | sha (first 12) |
+|---|---|---|---|
+| 2026-12-22 | tests/test_bundle_integrity.py | new: completeness and structural checks of bundle_x3/, with broken-copy tests for the missing-file and truncated-booster failures | f1359e26c36d |
+| 2026-12-22 | predict.py | docstring: the CSV has columns id,start,end (no seconds column) | 8ed436d05291 |
+| 2026-12-22 | bt/box.py | docstring: stray `')"` removed from load_bundle | aae3bd65d5ee |
+| 2026-12-22 | README.md | "Submission environment and PyTorch" section | fc0d7c737b5c |

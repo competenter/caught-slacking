@@ -86,6 +86,26 @@ What has actually been run (Python 3.12, the pinned versions):
 
 Predictions are not bit-identical across CPU architectures; see Limitations.
 
+### Submission environment and PyTorch
+
+What the haggle submit page says about the scoring box (read 2026-12-22): 8 CPUs, 16 GB, no GPU, no internet during
+the run; "torch, open_clip, timm and their weights are installed"; anything else goes in `requirements.txt`
+("installed with internet first, 5 minutes max"). It does **not** state the Python version, operating system, CPU
+architecture or the torch version.
+
+The X3 model's sequence component (`bundle_x3/seq_*.pt`) needs torch for CPU inference. The box provides it, so
+`torch` is deliberately **not** in `requirements.txt`: on Linux the PyPI wheel of torch 2.16.0 is about 0.5 GB
+and depends on a CUDA 13 stack (several GB more), which is pointless without a GPU, unlikely to finish inside the
+5-minute window, and could replace the box's own torch. The LightGBM component (`--model lgb`) does not import torch.
+
+Tested here with torch 2.16.0 (CPU, macOS arm64, Python 3.12). To reproduce locally: `.venv/bin/pip install torch==2.16.0`
+(on Linux add `--index-url https://download.pytorch.org/whl/cpu` for the CPU build). Not verified: that the box's
+torch is 2.16.0 or any particular version. The checkpoints are plain state dicts loaded with
+`torch.load(..., map_location="cpu")`.
+
+`tests/test_bundle_integrity.py` fails if any file `bundle_x3/bundle.json` needs is missing, empty, truncated,
+inconsistent with the manifest, untracked, ignored, or different from the committed copy.
+
 ## Predict
 
 ```bash
