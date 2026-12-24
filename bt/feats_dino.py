@@ -1,0 +1,269 @@
+"""DINOv2 features of the scoring box's 1 fps frames, on the CPU. Used by the X5b bundle only.
+
+The network is timm's `vit_small_patch14_dinov2.lvd142m` with its published weights, unchanged. The organisers list it among the weights
+already in the box, so it is loaded with the usual timm call and is not part of this repository.
+
+Per second (173 columns), row-aligned with the CLIP vectors:
+  dpc_ dpr_   PCA-64 of the frame token, and its first 16 components minus the video's median
+  gpc_        PCA-48 of the patch tokens averaged with each patch's own change, smoothed over +/-2 s
+  dn_         similarity to the video's medoid, share of the video that looks alike, change at 1/3/10 s
+  cm_ cp_     size, place and persistence of the changing region on the 13 x 23 patch grid
+
+This is the inference twin of scripts/x5/build_dino.py, scripts/x5/build_dino_feats.py and x5/feats_dino.py in the research project,
+including their float16 and uint8 rounding. There the network ran on the GPU in half precision, here on the CPU in full precision.
+"""
+
+from __future__ import annotations
+
+import logging
+import multiprocessing as mp
+import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from .feats_sem import _novelty
+
+log = logging.getLogger("bt.feats_dino")
+
+MODEL, REPO = "vit_small_patch14_dinov2.lvd142m", "timm/vit_small_patch14_dinov2.lvd142m"
+H, W, GH, GW = 182, 322, 13, 23
+MU = np.array([.485, .456, .406], np.float32) * 255
+SD = np.array([.229, .224, .225], np.float32) * 255
+THR, WIN = (0.1, 0.3), (5, 15, 45)
+YY, XX = (g.ravel().astype(np.float32) for g in np.mgrid[0:GH, 0:GW])
+BATCH = 16
+
+
+class DinoError(Exception):
+    """The network cannot be used at all: weights missing, or not the ones the models were trained with."""
+
+
+# ----------------------------------------------------------------------------------------------- network
+
+def load_net():
+    """The network, from the local Hugging Face cache if the file is there (no network request), else with the usual timm call."""
+    import timm
+    kw = dict(pretrained=True, img_size=(H, W), num_classes=0)
+    path = None
+    try:
+        from huggingface_hub import try_to_load_from_cache
+        path = try_to_load_from_cache(REPO, "model.safetensors")
+    except Exception as e:  # noqa: BLE001 - only a shortcut; the usual call below decides
+        log.warning("cache lookup failed: %s: %s", type(e).__name__, e)
+    if isinstance(path, str):
+        try:
+            return timm.create_model(MODEL, pretrained_cfg_overlay=dict(file=path), **kw).eval()
+        except Exception as e:  # noqa: BLE001
+            log.warning("loading %s failed, trying the usual call: %s: %s", path, type(e).__name__, e)
+    try:
+        return timm.create_model(MODEL, **kw).eval()
+    except Exception as e:  # noqa: BLE001
+        raise DinoError(f"cannot load {MODEL}: {type(e).__name__}: {e}") from e
+
+
+def tokens(net, images: np.ndarray):
+    """uint8 [b, H, W, 3] -> torch tokens [b, 1 + 299, 384]."""
+    import torch
+    x = (torch.from_numpy(images).permute(0, 3, 1, 2).float() - torch.from_numpy(MU)[:, None, None]) / torch.from_numpy(SD)[:, None, None]
+    with torch.inference_mode():
+        return net.forward_features(x).float()
+
+
+def resize(im: Image.Image) -> np.ndarray:
+    return np.array(im.convert("RGB").resize((W, H), Image.BICUBIC))
+
+
+def probe(net) -> np.ndarray:
+    """Frame token and mean patch token of a fixed drawing, resized like a frame: a fingerprint of weights, resizing and arithmetic."""
+    y, x = np.mgrid[0:252, 0:448]
+    a = np.stack([(x * 255 // 447), (y * 255 // 251), ((x // 32 + y // 28) % 2) * 200], 2).astype(np.uint8)
+    a[60:120, 80:300] = (240, 240, 240)
+    a[70:110:8, 90:280] = (20, 20, 20)
+    t = tokens(net, resize(Image.fromarray(a))[None])[0].numpy()
+    return np.concatenate([t[0], t[1:].mean(0)]).astype(np.float32)
+
+
+def check_probe(net, expected: np.ndarray) -> float:
+    got = probe(net)
+    err = float(np.linalg.norm(got - expected) / np.linalg.norm(expected))
+    if not err < 0.01:
+        raise DinoError(f"{MODEL} gives other values than in training (relative difference {err:.3g}, allowed 0.01)")
+    return err
+
+
+# ----------------------------------------------------------------------------------------------- one video
+
+def _images(frame_dir: Path, n: int):
+    """Resized image per run of byte-identical frames, and for each of the n rows the run it belongs to.
+    Missing trailing frames repeat the last one, extra ones are dropped. An unreadable frame counts as a repeat of its predecessor
+    (leading ones as the first readable frame). (None, None) without a readable frame."""
+    files = sorted(Path(frame_dir).glob("*.jpg"))[:n]
+    ims, idx, prev = [], [], None
+    for f in files:
+        try:
+            b = f.read_bytes()
+            if b != prev:
+                with Image.open(f) as im:
+                    ims.append(resize(im))
+                prev = b
+        except Exception as e:  # noqa: BLE001 - a bad frame, not a bad run
+            log.warning("unreadable frame %s: %s: %s", f, type(e).__name__, e)
+        idx.append(max(len(ims) - 1, 0))
+    if not ims:
+        return None, None
+    return ims, np.array(idx + [len(ims) - 1] * (n - len(idx)))
+
+
+def video_tokens(net, frame_dir: Path, n: int):
+    """cls [n, 384], chg [n, 384] and cmap [n, 299] exactly as stored for training (float16, float16, uint8); None without frames."""
+    import torch
+    ims, idx = _images(frame_dir, n)
+    if ims is None:
+        return None
+    cls, chg, cmap = np.zeros((n, 384), np.float16), np.zeros((n, 384), np.float16), np.zeros((n, GH * GW), np.uint8)
+    last = None
+    for s in range(0, len(ims), BATCH):
+        t = tokens(net, np.stack(ims[s:s + BATCH]))
+        c, p = t[:, 0], t[:, 1:]
+        q = torch.nn.functional.normalize(p, dim=-1)
+        pq = torch.cat([q[:1] if last is None else last, q[:-1]])
+        last = q[-1:]
+        d = (1 - (q * pq).sum(-1)).clamp(0, 1)
+        w = d + 1e-6
+        g = (p * w[..., None]).sum(1) / w.sum(1, keepdim=True)
+        c, m, g, d = (v.numpy() for v in (c, p.mean(1), g, d))
+        for u in range(len(c)):
+            r = np.flatnonzero(idx == s + u)
+            cls[r] = c[u]
+            chg[r[0]], cmap[r[0]] = g[u], np.round(d[u] * 255)
+            chg[r[1:]] = m[u]  # a repeated frame: nothing changed
+    return cls, chg, cmap
+
+
+# ----------------------------------------------------------------------------------------------- features
+
+def _box_mean(v, k):
+    """Centred moving average over rows with truncated edges."""
+    n, h = len(v), k // 2
+    cs = np.concatenate([np.zeros((1, v.shape[1]), np.float32), np.cumsum(v, 0, dtype=np.float32)])
+    i = np.arange(n)
+    lo, hi = np.maximum(i - h, 0), np.minimum(i + h + 1, n)
+    return (cs[hi] - cs[lo]) / (hi - lo)[:, None]
+
+
+def change_features(cmap):
+    """[n, 299] patch change in 0..1 -> (features [n, 36], names)."""
+    c = np.asarray(cmap, np.float32)
+    cols, names = [], []
+
+    def add(name, v):
+        cols.append(np.asarray(v, np.float32))
+        names.append(name)
+
+    tot = c.sum(1)
+    p = c / np.maximum(tot, 1e-6)[:, None]
+    cx, cy = p @ XX, p @ YY
+    add("cm_mean", c.mean(1))
+    add("cm_max", c.max(1))
+    add("cm_x", np.where(tot > .5, cx / GW, np.nan))
+    add("cm_y", np.where(tot > .5, cy / GH, np.nan))
+    add("cm_spread", np.where(tot > .5, np.sqrt(np.maximum(p @ (XX ** 2) - cx ** 2 + p @ (YY ** 2) - cy ** 2, 0)), np.nan))
+    add("cm_entropy", np.where(tot > .5, -(p * np.log(p + 1e-9)).sum(1), np.nan))
+    for t in THR:
+        on = (c > t).astype(np.float32)
+        add(f"cm_share{t}", on.mean(1))
+        for k in WIN:
+            r = _box_mean(on, k)
+            for q in (0.5, 0.8):
+                add(f"cp_area{t}_{k}_{q}", (r >= q - 1e-6).mean(1))
+            add(f"cp_max{t}_{k}", r.max(1))
+            add(f"cp_union{t}_{k}", (r > 0).mean(1))
+        # bounding box and fill of the 15 s persistent region: a player or game window is a solid rectangle
+        keep = (_box_mean(on, 15) >= 0.5).reshape(-1, GH, GW)
+        ry, rx = keep.any(2), keep.any(1)
+        hh = np.where(ry.any(1), GH - ry.argmax(1) - ry[:, ::-1].argmax(1), 0)
+        ww = np.where(rx.any(1), GW - rx.argmax(1) - rx[:, ::-1].argmax(1), 0)
+        add(f"cp_box{t}", hh * ww / (GH * GW))
+        add(f"cp_fill{t}", keep.sum((1, 2)) / np.maximum(hh * ww, 1))
+    return np.stack(cols, 1), names
+
+
+BASE_NAMES = ([f"dpc_{k}" for k in range(64)] + [f"dpr_{k}" for k in range(16)] + [f"gpc_{k}" for k in range(48)]
+              + ["dn_medoid", "dn_share90", "dn_share95", "dn_m1", "dn_p1", "dn_m3", "dn_p3", "dn_m10", "dn_p10"])
+
+
+def names() -> list[str]:
+    return BASE_NAMES + change_features(np.zeros((1, GH * GW)))[1]
+
+
+def token_features(cls, chg, cmap, pca) -> np.ndarray:
+    """[n, 173] features from one video's stored tokens. pca = (mean and axes of cls, mean and axes of chg)."""
+    mc, Vc, mg, Vg = pca
+    n = len(cls)
+    x, g, c = cls.astype(np.float32), chg.astype(np.float32), cmap.astype(np.float32) / 255
+    pc = (x - mc) @ Vc
+    w = c.mean(1) + 1e-4
+    gp, i = (g - mg) @ Vg, np.arange(n)
+    cs, cw = np.concatenate([np.zeros((1, Vg.shape[1])), np.cumsum(gp * w[:, None], 0)]), np.concatenate([[0], np.cumsum(w)])
+    lo, hi = np.maximum(i - 2, 0), np.minimum(i + 3, n)
+    gs = (cs[hi] - cs[lo]) / (cw[hi] - cw[lo])[:, None]
+    u = x / np.linalg.norm(x, axis=1, keepdims=True)
+    lag = [1 - (u * u[np.clip(i + s, 0, n - 1)]).sum(1) for s in (-1, 1, -3, 3, -10, 10)]
+    return np.concatenate([pc, pc[:, :16] - np.median(pc[:, :16], 0), gs, np.stack([*_novelty(u), *lag], 1), change_features(c)[0]], 1).astype(np.float32)
+
+
+# ----------------------------------------------------------------------------------------------- all videos
+
+_W: dict = {}
+
+
+def _init(threads: int, pca, expected):
+    import torch
+    torch.set_num_threads(threads)
+    _W["pca"] = pca
+    try:
+        _W["net"] = load_net()
+        check_probe(_W["net"], expected)
+    except Exception as e:  # noqa: BLE001 - an exception here would only surface as a broken pool, without the reason
+        _W["error"] = f"{type(e).__name__}: {e}"
+
+
+def _job(args):
+    """(position, features or None, reason). A failure of one video is reported, not raised."""
+    k, frame_dir, n = args
+    if "error" in _W:
+        return k, None, "network: " + _W["error"]
+    try:
+        t = video_tokens(_W["net"], frame_dir, n)
+        if t is None:  # like an all-zero pixel table: the other inputs still count, these are missing
+            log.warning("no readable frame in %s: DINOv2 inputs are missing for this video", frame_dir)
+            return k, np.full((n, len(names())), np.nan, np.float32), ""
+        return k, token_features(*t, _W["pca"]), ""
+    except Exception as e:  # noqa: BLE001
+        return k, None, f"{type(e).__name__}: {e}"
+
+
+def run(jobs: list[tuple[str, int]], pca, expected: np.ndarray, workers: int, threads: int = 1, say=log.info) -> list:
+    """Features per (frame folder, rows), None where a video failed. Raises DinoError if the network itself is unusable."""
+    out: list = [None] * len(jobs)
+    todo = sorted(((k, d, n) for k, (d, n) in enumerate(jobs) if n), key=lambda j: -j[2])  # longest first: workers finish together
+    total, done, t0, shown = sum(j[2] for j in todo), 0, time.perf_counter(), 0.0
+    if not todo:
+        return out
+    with ProcessPoolExecutor(workers, mp_context=mp.get_context("spawn"), initializer=_init, initargs=(threads, pca, expected)) as ex:
+        for f in as_completed([ex.submit(_job, j) for j in todo]):
+            k, X, why = f.result()
+            if why.startswith("network: "):
+                ex.shutdown(cancel_futures=True)
+                raise DinoError(why[9:])
+            if why:
+                log.warning("DINOv2 features failed for %s: %s", jobs[k][0], why)
+            out[k], done = X, done + jobs[k][1]
+            t = time.perf_counter() - t0
+            if t - shown > 30 or done == total:
+                say(f"DINOv2: {done}/{total} frames, {t:.0f} s, {done / t:.0f} frames/s, about {(total - done) * t / done / 60:.0f} min left")
+                shown = t
+    return out
