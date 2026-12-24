@@ -1,0 +1,261 @@
+# Temporary compatibility test of the X5b release on real x86-64 Linux. It lives on the branch x5b-linux-smoke-test only.
+# Start it by hand. A push only registers the workflow (GitHub cannot start one it has never seen); the jobs are then skipped.
+# All test recordings are invented on the runner. No competition data is used, uploaded or needed.
+name: x5b-linux-smoke-test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [x5b-linux-smoke-test]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: github.event_name == 'workflow_dispatch'
+    name: ${{ matrix.model }}
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [x5b, x3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Machine and commit
+        run: |
+          test "$(uname -m)" = x86_64
+          uname -a; lscpu | grep -E "Model name|^CPU\(s\)|Thread|Flags" | cut -c1-1500; free -m
+          git log --oneline -3
+          git merge-base --is-ancestor fbdeed6 HEAD
+      - name: The nine handoff files and the untouched X3 files
+        run: |
+          sha256sum -c - <<'SUMS'
+          874311a7f764b055c419f49ec205c9b72e0d455b42441b6b23a8bc280bdc3f98  bundle_x5b/lgb_dino_0.txt
+          eca862f78cd3e5528564f8e28e102448dbab531342b991f3ca99076671882f5e  bundle_x5b/seq_dino_0.pt
+          3eb9887210c4e9e13e8e731870c82a06ca210046fcdd9b984e618cf969200ffb  bundle_x5b/seq_dino_1.pt
+          f2b872e4ea541b92562287561342a1634f59a0e7e27529bb13b22b070ff9ebb4  bundle_x5b/dino_pca.npy
+          d58bc3aaf555423dfd4175cd72f73d9e637288a7d5d23a24bd3e260645053fe0  bundle_x5b/dino_probe.npy
+          12bcf357348fe2d91d3f6357230745023fdaa2f116cf08e3a1e161d180d954fe  bundle_x5b/bundle.json
+          ab7a6a66b6c26737a8aacd813718aa2f4583e7e05dac1d814a99109bf826e6c8  bt/feats_dino.py
+          2544fc0362db0d8aa0cba389cc0db693487a5afafdad382fdbd3119d61194768  tests/test_x5b_submission.py
+          1a5ea13c5ddf6347d90687e08145e263642b0e41821e511e7b5d4c8f8b6920bd  bt/box.py
+          SUMS
+          git diff --exit-code --stat fbdeed6 HEAD -- predict.py requirements.txt bundle_x3
+      - name: Install what the box provides (torch, torchvision, timm)
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/venv/bin/pip" install -q --disable-pip-version-check torch==2.16.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+          "$RUNNER_TEMP/venv/bin/pip" install -q --disable-pip-version-check timm==1.0.32
+      - name: Install requirements.txt (the box allows 5 minutes)
+        run: |
+          s=$SECONDS; pip install -q --disable-pip-version-check -r requirements.txt; t=$((SECONDS - s))
+          echo "requirements.txt installed in $t s"; echo "\`requirements.txt\` installed in $t s" >> "$GITHUB_STEP_SUMMARY"
+          test $t -lt 300; pip check; pip freeze
+      - name: DINOv2 weights (on the box they are already installed)
+        if: matrix.model == 'x5b'
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from huggingface_hub import hf_hub_download
+          want = json.load(open("bundle_x5b/bundle.json"))["dino"]
+          b = open(hf_hub_download("timm/vit_small_patch14_dinov2.lvd142m", "model.safetensors"), "rb").read()
+          assert (len(b), hashlib.sha256(b).hexdigest()) == (want["bytes"], want["sha256"])
+          print("weights match the bundle:", want)
+          PY
+      - name: Invent the test recordings
+        run: |
+          cat > "$RUNNER_TEMP/gen.py" <<'PY'
+          """Invented desktop recordings in the scoring box's test/ layout. No real recording, embedding or label is used."""
+          import csv, hashlib, sys
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+          import numpy as np
+          from PIL import Image, ImageDraw
+
+          def make(repo, out, n_videos, seed=0):
+              out = Path(out); (out / "frames").mkdir(parents=True)
+              z = np.load(Path(repo) / "bundle_x3" / "pca64.npz"); mean, axes = z["mean"], z["comps"]
+              axes = axes if axes.shape[0] == 64 else axes.T
+              rng = np.random.default_rng(seed); embs, rows, jobs = {}, [], []
+              for v in range(n_videos):
+                  n, vid = int(rng.integers(20, 98)), f"synth{v:03d}"
+                  still = np.zeros(n, bool)
+                  if v % 2:
+                      a = int(rng.integers(0, n // 3)); still[a:a + n // 2] = True
+                  c, x = rng.normal(0, .12, 64), []
+                  for t in range(n):
+                      c = c if still[t] and t else .9 * c + rng.normal(0, .05, 64)
+                      e = mean + c @ axes + rng.normal(0, .001 if still[t] else .008, 512); x.append(e / np.linalg.norm(e))
+                  embs[vid] = np.array(x, np.float32).astype(np.float16); rows.append([vid, round(n - float(rng.uniform(0, .9)), 3), n])
+                  jobs.append((vid, n, still, int(rng.integers(1 << 31))))
+              def draw(job):
+                  vid, n, still, s = job; r = np.random.default_rng(s); d = out / "frames" / vid; d.mkdir()
+                  bg = tuple(int(q) for q in r.integers(15, 60, 3)); lines = [(int(r.integers(80, 180)), int(r.integers(20, 260))) for _ in range(20)]
+                  for t in range(n):
+                      if not still[t]:
+                          k = int(r.integers(20)); lines[k] = (int(r.integers(80, 180)), int(r.integers(20, 260)))
+                      im = Image.new("RGB", (448, 252), bg); g = ImageDraw.Draw(im); g.rectangle((0, 0, 70, 251), fill=(70, 72, 80))
+                      for q, (a, w) in enumerate(lines):
+                          g.rectangle((a, 6 + 12 * q, min(a + w, 440), 12 + 12 * q), fill=(200 - 6 * q, 120 + 5 * q, 90 + 7 * q))
+                      g.rectangle((400, 240, 400 + t % 40, 248), fill=(255, 255, 255))  # a clock: no two neighbours are the same file, as in real recordings (98.8%)
+                      im.save(d / f"{t:06d}.jpg", quality=85)
+              with ThreadPoolExecutor(8) as ex: list(ex.map(draw, jobs))
+              np.savez(out / "embeddings.npz", **embs)
+              with open(out / "videos.csv", "w", newline="") as f: csv.writer(f).writerows([["id", "duration", "frames"], *rows])
+              h = hashlib.sha256()
+              for vid in embs:
+                  h.update(embs[vid].tobytes())
+                  for p in sorted((out / "frames" / vid).iterdir()): h.update(np.asarray(Image.open(p)).tobytes())
+              print(n_videos, "invented videos,", sum(r[2] for r in rows), "frames, decoded content sha256", h.hexdigest()[:16])
+          if __name__ == "__main__": make(sys.argv[1], sys.argv[2], int(sys.argv[3]))
+          PY
+          python "$RUNNER_TEMP/gen.py" . test 42
+          git worktree add -q "$RUNNER_TEMP/original" fbdeed6
+      - name: Predict without a network
+        run: |
+          cat > "$RUNNER_TEMP/harness.py" <<'PY'
+          """Runs in a network namespace without a network. Usage: harness.py x5b|x3 REPO ORIGINAL OUT"""
+          import csv, json, math, os, re, socket, subprocess, sys, threading, time
+          from pathlib import Path
+          import numpy as np
+
+          HIDDEN = 90_000  # frames in the hidden set, as the organisers state
+
+          def tree_mb(root):
+              """Proportional memory of a process and all its descendants, MB (None without /proc)."""
+              if not Path("/proc/self/smaps_rollup").exists(): return None
+              kids = {}
+              for p in Path("/proc").iterdir():
+                  if p.name.isdigit():
+                      try: kids.setdefault(int((p / "stat").read_text().rsplit(")", 1)[1].split()[1]), []).append(int(p.name))
+                      except (OSError, IndexError): pass
+              todo, kb = [root], 0
+              while todo:
+                  q = todo.pop(); todo += kids.get(q, [])
+                  try: kb += int(re.search(r"^Pss:\s+(\d+)", Path(f"/proc/{q}/smaps_rollup").read_text(), re.M)[1])
+                  except (OSError, TypeError): pass
+              return kb / 1024
+
+          def cli(repo, *args, want=0):
+              """predict.py exactly as the box calls it, plus optional arguments."""
+              out = Path(repo) / "predictions.csv"; out.unlink(missing_ok=True); t, peak = time.time(), [0]
+              p = subprocess.Popen([sys.executable, "predict.py", *args], cwd=repo, stderr=subprocess.PIPE, text=True)
+              def watch():
+                  while p.poll() is None: peak[0] = max(peak[0], tree_mb(p.pid) or 0); time.sleep(.5)
+              threading.Thread(target=watch, daemon=True).start()
+              err = p.communicate()[1]; wall = time.time() - t
+              print(f"$ python predict.py {' '.join(args)}   [{Path(repo).name}] exit {p.returncode}, {wall:.0f} s, peak {peak[0]:.0f} MB\n" + "\n".join("    " + l for l in err.splitlines() if "Warning" not in l)[-1800:], flush=True)
+              assert p.returncode == want, f"exit {p.returncode}, wanted {want}"
+              return dict(csv=out.read_bytes() if out.exists() else None, wall=wall, peak=peak[0], err=err, timing=json.loads(re.search(r"timing (\{.*\})", err)[1]) if want == 0 else {})
+
+          def valid(data, test):
+              """The competition's rules for predictions.csv, and stricter: sorted, inside the video, no overlaps."""
+              dur = {r["id"]: float(r["duration"]) for r in csv.DictReader(open(test / "videos.csv"))}
+              rows, last = list(csv.reader(data.decode().splitlines())), {}
+              assert rows[0] == ["id", "start", "end"] and len(data) < 512 * 1024 and len(rows) > 1
+              for v, a, b in rows[1:]:
+                  a, b = float(a), float(b)
+                  assert v in dur and math.isfinite(a) and math.isfinite(b) and last.get(v, 0) <= a < b <= dur[v] + 1e-3, (v, a, b)
+                  last[v] = b
+              return len(rows) - 1
+
+          def x5b(repo, out):
+              from bt import box, feats_dino
+              test, B, res = repo / "test", repo / "bundle_x5b", {}
+              err = feats_dino.check_probe(feats_dino.load_net(), np.load(B / "dino_probe.npy"))
+              print(f"DINOv2 loaded offline; fixed drawing differs from the training machine by {err:.1e} (allowed 1e-02)")
+              a = cli(repo); assert "model x5b:" in a["err"], "X5b is not the default"
+              n = sum(int(r["frames"]) for r in csv.DictReader(open(test / "videos.csv"))); T = a["timing"]
+              pts = [(int(d), float(s)) for d, s in re.findall(r"DINOv2: (\d+)/\d+ frames, (\d+) s", a["err"])]
+              fps = (pts[-1][0] - pts[0][0]) / (pts[-1][1] - pts[0][1]) if len(pts) > 1 and pts[-1][1] > pts[0][1] else n / T["dino"]
+              res |= dict(rows=valid(a["csv"], test), frames=n, wall_s=a["wall"], timing=T, peak_mb=a["peak"], fps_with_start=n / T["dino"], fps_running=fps, probe_error=err)
+
+              # the same run inside this process, to see the probabilities and each member
+              seen, orig = {}, box.predict_probs
+              def spy(bundle, bdir, blocks, embs): seen.update(a=(bundle, bdir, blocks, embs), p=orig(bundle, bdir, blocks, embs)); return seen["p"]
+              box.predict_probs = spy
+              box.run(test, B, out / "second.csv", workers=min(8, os.cpu_count()), log=lambda m: None, model="x5b")
+              assert (out / "second.csv").read_bytes() == a["csv"], "two full runs gave different files"
+              print("second full run: predictions.csv is byte for byte the same")
+              (bundle, bdir, blocks, embs), p = seen["a"], np.concatenate(seen["p"]); each = []
+              for c in bundle["components"]:
+                  for f in c["files"]:
+                      q = np.concatenate(orig({**bundle, "components": [{**c, "files": [f]}]}, bdir, blocks, embs)); each.append(q)
+                      assert len(q) == n and np.isfinite(q).all() and q.min() >= 0 and q.max() <= 1 and q.std() > 1e-3, f
+                      print(f"member {len(each)} {(bdir / f).resolve().relative_to(repo)}: {n} finite probabilities, mean {q.mean():.4f}, sd {q.std():.4f}")
+              assert len(each) == 6 and np.abs(np.mean(each, 0) - p).max() < 1e-6, "the blend is not the mean of six members"
+              print("blend = mean of the six members")
+              ids = [r["id"] for r in csv.DictReader(open(test / "videos.csv"))]; first = dict(zip(ids, seen["p"]))
+              part = out / "part"; part.mkdir(); (part / "frames").symlink_to((test / "frames").resolve()); (part / "embeddings.npz").symlink_to((test / "embeddings.npz").resolve())
+              lines = (test / "videos.csv").read_text().splitlines(); (part / "videos.csv").write_text("\n".join([lines[0], *lines[1:9][::-1]]) + "\n")
+              box.run(part, B, out / "part.csv", workers=2, log=lambda m: None, model="x5b")
+              d = max(np.abs(q - first[l.split(",")[0]]).max() for l, q in zip(lines[1:9][::-1], seen["p"])); assert d <= 1e-5, d
+              print(f"8 videos again, other order and other number of processes: largest probability difference {d:.1e}")
+              res["rerun_probability_difference"] = float(d); np.savez(out / "x5b_probs.npz", **{k: np.asarray(v) for k, v in first.items()})
+              (out / "x5b_predictions.csv").write_bytes(a["csv"]); return res
+
+          def x3(repo, original, out):
+              test = repo / "test"; (original / "test").symlink_to(test)
+              a, b, o = cli(repo, "--model", "x3"), cli(repo, "--model", "x3"), cli(original)
+              assert "model x3:" in a["err"] and a["csv"] == b["csv"] == o["csv"]
+              print("X3 fallback: two runs and the original commit fbdeed6 give the same bytes")
+              c = cli(repo, want=2); assert c["csv"] is None
+              print("without DINOv2 weights the default X5b exits with 2 and writes nothing")
+              (repo / "bundle_x5b").rename(out / "off")
+              try: d = cli(repo)
+              finally: (out / "off").rename(repo / "bundle_x5b")
+              assert d["csv"] == o["csv"]; print("with bundle_x5b/ removed, X3 is the default again, same bytes")
+              (out / "x3_predictions.csv").write_bytes(a["csv"])
+              return dict(rows=valid(a["csv"], test), wall_s=a["wall"], timing=a["timing"], peak_mb=a["peak"])
+
+          def main():
+              kind, repo, original, out = sys.argv[1], *(Path(p).resolve() for p in sys.argv[2:5]); out.mkdir(parents=True, exist_ok=True); sys.path.insert(0, str(repo))
+              for host in ("1.1.1.1", "huggingface.co"):
+                  try: socket.create_connection((host, 443), 3)
+                  except OSError as e: print(f"offline: {host}: {e}")
+                  else: sys.exit("the network is reachable")
+              import lightgbm, torch
+              print("python", sys.version.split()[0], "torch", torch.__version__, "lightgbm", lightgbm.__version__, "numpy", np.__version__, "| CPUs", os.cpu_count(), "| CUDA", torch.cuda.is_available(), "|", torch.backends.cpu.get_cpu_capability())
+              assert not torch.cuda.is_available()
+              r = x5b(repo, out) if kind == "x5b" else x3(repo, original, out)
+              r |= dict(kind=kind, machine=os.uname().machine, cpus=os.cpu_count(), torch=torch.__version__); (out / f"{kind}.json").write_text(json.dumps(r, indent=1))
+              md = [f"### {kind} on a GitHub runner ({os.uname().machine}, {os.cpu_count()} CPUs)", "", "| measured on this runner | |", "|---|---|", f"| prediction rows, all valid | {r['rows']} |",
+                    f"| whole run | {r['wall_s']:.0f} s |", f"| peak memory, all processes | {r['peak_mb']:.0f} MB |"]
+              if kind == "x5b":
+                  T, k = r["timing"], HIDDEN / r["frames"]; rest = T["total"] - T["dino"]; start = max(T["dino"] - r["frames"] / r["fps_running"], 0)
+                  md += [f"| DINOv2 | {r['frames']} frames in {T['dino']:.0f} s |", f"| frames/s with start-up / while running | {r['fps_with_start']:.1f} / {r['fps_running']:.1f} |", "",
+                         f"Scaled to {HIDDEN:,} frames, a machine **like this runner** would need about {(start + HIDDEN / r['fps_running'] + rest * k) / 60:.0f} to {T['total'] * k / 60:.0f} minutes.",
+                         "This is not a scoring-box measurement: the box has 8 CPUs of an unknown type. The estimate for the box stays 49 to 58 of 60 minutes, scaled from Docker on a Mac."]
+              print("\n".join(md))
+              if s := os.environ.get("SUMMARY"): open(s, "a").write("\n".join(md) + "\n\n")
+
+          if __name__ == "__main__": main()
+          PY
+          cat > "$RUNNER_TEMP/offline.sh" <<'SH'
+          #!/bin/bash
+          exec sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 SUMMARY="$GITHUB_STEP_SUMMARY" "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/offline.sh"
+          "$RUNNER_TEMP/offline.sh" python "$RUNNER_TEMP/harness.py" ${{ matrix.model }} . "$RUNNER_TEMP/original" "$RUNNER_TEMP/out"
+      - name: The project's own tests, without a network
+        run: |
+          if [ ${{ matrix.model }} = x5b ]; then T=tests/test_x5b_submission.py; else T="tests/tests_bt_box.py tests/tests_bt_feats.py tests/test_bundle_integrity.py"; fi
+          "$RUNNER_TEMP/offline.sh" python -m pytest -rs $T
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.model }}-results
+          path: |
+            ${{ runner.temp }}/out/*.json
+            ${{ runner.temp }}/out/*_predictions.csv
+            ${{ runner.temp }}/out/*_probs.npz
+          retention-days: 14
