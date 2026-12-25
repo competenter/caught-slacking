@@ -10,6 +10,17 @@ The model bundle (directory) holds:
 Component probabilities are averaged with their "weight" (default 1; a component's own files are averaged
 equally first), then post-processed per video.
 Videos with zero frames get no rows. The writer never emits a row the scorer would reject.
+
+Input handling. A problem confined to one video (unreadable or wrong-width embeddings, a duration that is not a
+positive number, a frame folder that cannot be processed) gives that video no rows and a logged warning; the
+other videos are unaffected. A single undecodable frame is replaced by its neighbour (see `feats_pix`). Problems
+that make every prediction meaningless (no videos.csv, no id/duration column, no embeddings.npz, an unusable
+bundle) raise `BoxInputError`: nothing is written, because predictions would have to be invented.
+`model="lgb"` runs the LightGBM component alone (no torch) from the same bundle.
+
+X5b (experimental): `bundle_x5b/` holds six equal members, the three of X3 (its files are referenced in ../bundle_x3) and three that
+also read DINOv2 features (`feats_dino`, block "dino"). It is the default when that folder exists; `--model x3` runs X3 as before and
+removing the folder restores X3 as the default. X5b never falls back to X3 by itself: if DINOv2 cannot be used, nothing is written.
 """
 
 from __future__ import annotations

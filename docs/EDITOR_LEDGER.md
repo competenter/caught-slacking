@@ -288,3 +288,18 @@ Committed together, on top of 4ff6180, after the participant's approval.
 | 2026-12-22 | predict.py | docstring: the CSV has columns id,start,end (no seconds column) | 8ed436d05291 |
 | 2026-12-22 | bt/box.py | docstring: stray `')"` removed from load_bundle | aae3bd65d5ee |
 | 2026-12-22 | README.md | "Submission environment and PyTorch" section | fc0d7c737b5c |
+
+## X5b release and evaluator library versions (2026-12-25)
+
+Only the edits below were made with the editor's Edit and Write tools in this step. The other X5b files committed around
+it were already in the workspace and are not logged here. The release notes are the text prepared for the release on
+2026-12-24, with the library-version statements and section added.
+
+| time (hashed) | file | change | sha (first 12) |
+|---|---|---|---|
+| 2026-12-25 14:57 | requirements.txt | pandas 3.1.1, scikit-learn 1.9.1 (the evaluator's versions) | 8e3606ae3722 |
+| 2026-12-25 14:57 | pyproject.toml | the same two pins | 8f4fa20bde89 |
+| 2026-12-25 14:57 | bt/box.py | docstring restored to the tested release text | 1a5ea13c5ddf |
+| 2026-12-25 14:57 | bundle_x5b/lgb_dino_0.txt | final newline restored; now the tested file | 874311a7f764 |
+| 2026-12-25 14:57 | docs/X5B_RELEASE.md | release notes and library-version checks | 5a6ce0e33405 |
+| 2026-12-25 14:57 | README.md | what `python predict.py` runs | c5e8e517b728 |

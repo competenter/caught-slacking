@@ -108,6 +108,12 @@ inconsistent with the manifest, untracked, ignored, or different from the commit
 
 ## Predict
 
+On the scoring box, `python predict.py` with no arguments reads `test/` and writes `predictions.csv`. While
+`bundle_x5b/` exists this runs **X5b**, an experimental six-model average that needs torch, timm and the DINOv2
+weights the box provides. `python predict.py --model x3` runs the previous X3 model. X5b has not been shown to be
+better than X3, and its run time on the box is unknown: read `docs/X5B_RELEASE.md`. The rest of this README
+describes the earlier video-file model in `models/`, which the two commands below still run.
+
 ```bash
 python predict.py VIDEO.mp4                              # {"segments": [[start, end], ...]}
 python predict.py --batch in.json out.json --workers 8   # in.json: paths, or {"id", "path"} objects
