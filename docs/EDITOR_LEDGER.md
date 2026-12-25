@@ -318,3 +318,20 @@ that adds this section.
 | 2026-12-25 18:39 | scripts/profile_memory.py | new: records the memory of a whole run on Linux | 092c9dd5f8bc |
 | 2026-12-25 19:14 | docs/X5B_MEMORY.md | new: measurements, open explanations, what is still missing | 5895babb82fb |
 | 2026-12-25 19:02 | docs/X5B_RELEASE.md | note on the result of Ship #3 | 8b8dab473a4c |
+
+### Memory log and failure handling, the same evening
+
+Also made with the editor's Edit and Write tools. Hashes as above, before the commit that adds this section.
+
+| time (last change) | file | change | sha (first 12) |
+|---|---|---|---|
+| 2026-12-25 22:20 | bt/memlog.py | memory of all processes and the container while workers run, cgroup v1 and v2, telling a lack of memory from a bad file | 2fd00fe6ec0e |
+| 2026-12-25 21:17 | bt/feats_dino.py | workers replaced for growth only, one retry for every kind of failure, an error for a video without features | a922fd161d4d |
+| 2026-12-25 21:16 | bt/feats_pix.py | a lack of memory is no longer an unreadable frame | 8d50c27a8252 |
+| 2026-12-25 21:17 | bt/box.py | exit 3 for incomplete predictions, retry in the pixel stage, predictions.csv checked and renamed | 9a388146510e |
+| 2026-12-25 22:05 | predict.py | docstring: exit 3 | efb77a3a56c0 |
+| 2026-12-25 21:23 | scripts/profile_memory.py | resident memory and the counters of bt/memlog.py | b7c7b9e84124 |
+| 2026-12-25 22:20 | tests/test_x5b_memory.py | the new replacement rule, retries and log | 948b15f4d064 |
+| 2026-12-25 21:20 | tests/test_failures.py | new: killed, leaking and starved processes, incomplete results, partial files | 792b393cf747 |
+| 2026-12-25 22:22 | docs/X5B_MEMORY.md | rewritten around the confirmed message, with the new measurements | 5793a88ad780 |
+| 2026-12-25 22:05 | docs/X5B_RELEASE.md | exit 3, and what Ship #3 did on the box | 638836334a95 |

@@ -27,11 +27,11 @@ Participant-held-out F1 on the 360 cross-validation participants, mean of three 
 
 * **Run time on the scoring box is unknown, and the 60-minute limit is not verified.** The estimate is about 49 to 58 minutes. A slower box
   would time out, and the ship would fail. See "Run time" below.
-* **X5b has never run on the scoring box.** It passed on a GitHub x86-64 Linux machine (below). The box's operating system and processor
-  are not published.
+* **On the scoring box X5b finished the public videos and used too much memory on the hidden ones** (Ship #3). It passed on a GitHub x86-64
+  Linux machine (below). The box's operating system and processor are not published.
 * **The box's versions of torch and timm are unknown.** X5b was tested with torch 2.16.0 and timm 1.0.32.
 * **X5b does not fall back by itself.** If DINOv2 is missing or gives other values than in training, it exits with code 2 and writes no
-  predictions.
+  predictions. If a video cannot be processed, for lack of memory or any other reason, it exits with code 3 and writes none either.
 
 ## Run time
 

@@ -322,6 +322,16 @@ def test_the_log_counts_our_processes_and_nobody_elses(linux):
     assert m.end()["workers"] == 1  # the maxima belong to one stage
 
 
+def test_the_workers_of_a_very_short_stage_are_seen(linux):
+    proc, _ = linux
+    m = memlog.Monitor(lambda line: None)
+    m.start("pixel features", 10)
+    _process(proc, 900008, os.getpid(), 1000)
+    m.tick(10)  # right after the start
+    (proc / "900008" / "status").unlink()
+    assert m.end()["worker"] == 1000
+
+
 def test_the_log_writes_at_once_when_memory_jumps(linux):
     proc, _ = linux
     lines = []

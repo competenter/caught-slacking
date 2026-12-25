@@ -8,8 +8,8 @@ OFFICIAL SCORING-BOX MODE (no arguments, or --box):
   Reads test/videos.csv, test/embeddings.npz and test/frames/<id>/*.jpg beside this file, runs the X3 model from
   bundle_x3/ (or, with --model lgb, its LightGBM component alone) and writes predictions.csv (columns id,start,end;
   times in seconds) beside this file, and also into the working directory when that is a different directory (the
-  organisers do not say where it is read from). Implementation: bt/box.py.  Exit 0, or 2 with nothing written when
-  the inputs or the bundle are unusable.
+  organisers do not say where it is read from). Implementation: bt/box.py.  Exit 0, or nothing written and exit 2 when
+  the inputs or the bundle are unusable, 3 when a video could not be predicted for any other reason.
 
 LEGACY PROVISIONAL INTERFACE (the Stage 12 video-file model in models/).  The organisers have not published how predict.py is called or what input it
 receives ("what your code gets and how it runs comes with shipping").  Until they do, this script

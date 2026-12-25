@@ -185,6 +185,7 @@ class Monitor:
         self.highest[stage] = {}
         self._logged, self._logged_mb = time.monotonic(), 0.0  # the first regular line after LOG_EVERY, or at the first jump
         self._sample()
+        self._sampled = float("-inf")  # look again at the first tick, when the workers exist, also in a very short stage
 
     def tick(self, done: int | None = None) -> None:
         if done is not None:
