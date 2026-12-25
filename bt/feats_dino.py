@@ -18,12 +18,17 @@ from __future__ import annotations
 import logging
 import multiprocessing as mp
 import time
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from collections import deque
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
+from queue import SimpleQueue
+from threading import Thread
 
 import numpy as np
 from PIL import Image
 
+from . import memlog
 from .feats_sem import _novelty
 
 log = logging.getLogger("bt.feats_dino")
@@ -35,6 +40,7 @@ SD = np.array([.229, .224, .225], np.float32) * 255
 THR, WIN = (0.1, 0.3), (5, 15, 45)
 YY, XX = (g.ravel().astype(np.float32) for g in np.mgrid[0:GH, 0:GW])
 BATCH = 16
+FRAMES_PER_PROCESS, MAX_WORKER_MB = 6000, 1500  # when to replace a worker process; a healthy one holds about 600 MB
 
 
 class DinoError(Exception):
@@ -96,51 +102,54 @@ def check_probe(net, expected: np.ndarray) -> float:
 
 # ----------------------------------------------------------------------------------------------- one video
 
-def _images(frame_dir: Path, n: int):
-    """Resized image per run of byte-identical frames, and for each of the n rows the run it belongs to.
+def _batches(frame_dir: Path, n: int, idx: list):
+    """Yields the resized images, one per run of byte-identical frames, in arrays of at most BATCH. Only one batch is in memory at a time:
+    a whole video would be 0.18 MB per frame. Appends to `idx`, for each of the n rows, the run it belongs to (complete at the end).
     Missing trailing frames repeat the last one, extra ones are dropped. An unreadable frame counts as a repeat of its predecessor
-    (leading ones as the first readable frame). (None, None) without a readable frame."""
-    files = sorted(Path(frame_dir).glob("*.jpg"))[:n]
-    ims, idx, prev = [], [], None
-    for f in files:
+    (leading ones as the first readable frame). Yields nothing without a readable frame."""
+    ims, runs, prev = [], 0, None
+    for f in sorted(Path(frame_dir).glob("*.jpg"))[:n]:
         try:
             b = f.read_bytes()
             if b != prev:
                 with Image.open(f) as im:
                     ims.append(resize(im))
-                prev = b
+                prev, runs = b, runs + 1
         except Exception as e:  # noqa: BLE001 - a bad frame, not a bad run
             log.warning("unreadable frame %s: %s: %s", f, type(e).__name__, e)
-        idx.append(max(len(ims) - 1, 0))
-    if not ims:
-        return None, None
-    return ims, np.array(idx + [len(ims) - 1] * (n - len(idx)))
+        idx.append(max(runs - 1, 0))
+        if len(ims) == BATCH:
+            yield np.stack(ims)
+            ims = []
+    if ims:
+        yield np.stack(ims)
+    idx += [max(runs - 1, 0)] * (n - len(idx))
 
 
 def video_tokens(net, frame_dir: Path, n: int):
     """cls [n, 384], chg [n, 384] and cmap [n, 299] exactly as stored for training (float16, float16, uint8); None without frames."""
     import torch
-    ims, idx = _images(frame_dir, n)
-    if ims is None:
-        return None
-    cls, chg, cmap = np.zeros((n, 384), np.float16), np.zeros((n, 384), np.float16), np.zeros((n, GH * GW), np.uint8)
+    rows, C, M, G, D = [], [], [], [], []  # per run: frame token, mean patch, changed patches, change map
     last = None
-    for s in range(0, len(ims), BATCH):
-        t = tokens(net, np.stack(ims[s:s + BATCH]))
+    for images in _batches(frame_dir, n, rows):
+        t = tokens(net, images)
         c, p = t[:, 0], t[:, 1:]
         q = torch.nn.functional.normalize(p, dim=-1)
         pq = torch.cat([q[:1] if last is None else last, q[:-1]])
-        last = q[-1:]
+        last = q[-1:].clone()  # a view would keep the whole batch alive
         d = (1 - (q * pq).sum(-1)).clamp(0, 1)
         w = d + 1e-6
         g = (p * w[..., None]).sum(1) / w.sum(1, keepdim=True)
-        c, m, g, d = (v.numpy() for v in (c, p.mean(1), g, d))
-        for u in range(len(c)):
-            r = np.flatnonzero(idx == s + u)
-            cls[r] = c[u]
-            chg[r[0]], cmap[r[0]] = g[u], np.round(d[u] * 255)
-            chg[r[1:]] = m[u]  # a repeated frame: nothing changed
-    return cls, chg, cmap
+        for kept, v in ((C, c), (M, p.mean(1)), (G, g)):
+            kept.append(v.numpy().astype(np.float16))
+        D.append(np.round(d.numpy() * 255).astype(np.uint8))
+    if not C:
+        return None
+    C, M, G, D = (np.concatenate(v) for v in (C, M, G, D))
+    idx = np.array(rows)
+    first = np.concatenate([[True], idx[1:] != idx[:-1]])
+    # a repeated frame: nothing changed
+    return C[idx], np.where(first[:, None], G[idx], M[idx]), D[idx] * first[:, None]
 
 
 # ----------------------------------------------------------------------------------------------- features
@@ -232,38 +241,84 @@ def _init(threads: int, pca, expected):
 
 
 def _job(args):
-    """(position, features or None, reason). A failure of one video is reported, not raised."""
+    """(position, features or None, reason, memory of this process in MB). A failure of one video is reported, not raised."""
     k, frame_dir, n = args
     if "error" in _W:
-        return k, None, "network: " + _W["error"]
+        return k, None, "network: " + _W["error"], memlog.current()
     try:
         t = video_tokens(_W["net"], frame_dir, n)
         if t is None:  # like an all-zero pixel table: the other inputs still count, these are missing
             log.warning("no readable frame in %s: DINOv2 inputs are missing for this video", frame_dir)
-            return k, np.full((n, len(names())), np.nan, np.float32), ""
-        return k, token_features(*t, _W["pca"]), ""
+            return k, np.full((n, len(names())), np.nan, np.float32), "", memlog.current()
+        return k, token_features(*t, _W["pca"]), "", memlog.current()
     except Exception as e:  # noqa: BLE001
-        return k, None, f"{type(e).__name__}: {e}"
+        return k, None, f"{type(e).__name__}: {e}", memlog.current()
+
+
+def _lane(todo: deque, results: SimpleQueue, initargs: tuple) -> None:
+    """Works through `todo` with one worker process at a time. The process is replaced after FRAMES_PER_PROCESS frames, or as soon as it
+    holds more than MAX_WORKER_MB, so nothing that builds up inside it can last. Puts results, then None; an exception ends the run."""
+    ex, used = None, 0
+    try:
+        while True:
+            try:
+                job = todo.popleft()
+            except IndexError:
+                return
+            for last_try in (False, True):
+                if ex is None:
+                    ex, used = ProcessPoolExecutor(1, mp_context=mp.get_context("spawn"), initializer=_init, initargs=initargs), 0
+                try:
+                    result = ex.submit(_job, job).result()
+                    break
+                except BrokenProcessPool as e:  # killed from outside, most likely for memory: once more in a new process
+                    ex.shutdown()
+                    ex = None
+                    if last_try:
+                        raise DinoError(f"the worker process died twice on {job[1]}") from e
+                    log.warning("the worker process died on %s, trying it again in a new one", job[1])
+            results.put(result)
+            used += job[2]
+            if used >= FRAMES_PER_PROCESS or result[3] > MAX_WORKER_MB:
+                ex.shutdown()
+                ex = None
+    except Exception as e:  # noqa: BLE001 - raised again by run()
+        results.put(e)
+    finally:
+        if ex is not None:
+            ex.shutdown()
+        results.put(None)
 
 
 def run(jobs: list[tuple[str, int]], pca, expected: np.ndarray, workers: int, threads: int = 1, say=log.info) -> list:
     """Features per (frame folder, rows), None where a video failed. Raises DinoError if the network itself is unusable."""
     out: list = [None] * len(jobs)
-    todo = sorted(((k, d, n) for k, (d, n) in enumerate(jobs) if n), key=lambda j: -j[2])  # longest first: workers finish together
+    todo = deque(sorted(((k, d, n) for k, (d, n) in enumerate(jobs) if n), key=lambda j: -j[2]))  # longest first: workers finish together
     total, done, t0, shown = sum(j[2] for j in todo), 0, time.perf_counter(), 0.0
-    if not todo:
-        return out
-    with ProcessPoolExecutor(workers, mp_context=mp.get_context("spawn"), initializer=_init, initargs=(threads, pca, expected)) as ex:
-        for f in as_completed([ex.submit(_job, j) for j in todo]):
-            k, X, why = f.result()
-            if why.startswith("network: "):
-                ex.shutdown(cancel_futures=True)
-                raise DinoError(why[9:])
-            if why:
-                log.warning("DINOv2 features failed for %s: %s", jobs[k][0], why)
-            out[k], done = X, done + jobs[k][1]
-            t = time.perf_counter() - t0
-            if t - shown > 30 or done == total:
-                say(f"DINOv2: {done}/{total} frames, {t:.0f} s, {done / t:.0f} frames/s, about {(total - done) * t / done / 60:.0f} min left")
-                shown = t
+    results, error, largest = SimpleQueue(), None, 0.0
+    lanes = min(workers, len(todo))
+    for _ in range(lanes):
+        Thread(target=_lane, args=(todo, results, (threads, pca, expected)), daemon=True).start()
+    while lanes:
+        r = results.get()
+        if r is None:
+            lanes -= 1
+            continue
+        if not isinstance(r, Exception) and r[2].startswith("network: "):
+            r = DinoError(r[2][9:])
+        if isinstance(r, Exception):
+            error = error or r
+            todo.clear()  # the lanes finish the video they are on and stop
+            continue
+        k, X, why, mb = r
+        if why:
+            log.warning("DINOv2 features failed for %s: %s", jobs[k][0], why)
+        out[k], done, largest = X, done + jobs[k][1], max(largest, mb)
+        t = time.perf_counter() - t0
+        if t - shown > 30 or done == total:
+            say(f"DINOv2: {done}/{total} frames, {t:.0f} s, {done / t:.0f} frames/s, about {(total - done) * t / done / 60:.0f} min left, "
+                f"largest worker {largest:.0f} MB")
+            shown = t
+    if error:
+        raise error
     return out

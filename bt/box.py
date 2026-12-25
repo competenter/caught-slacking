@@ -35,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import core, feats_clip, feats_pix, feats_sem
+from . import core, feats_clip, feats_pix, feats_sem, memlog
 
 log = logging.getLogger("bt.box")
 EMB_DIM = 512
@@ -259,6 +259,7 @@ def run(test_dir: Path, bdir: Path, out_csv: Path, workers: int = 8, log=print, 
                 skipped[ids[k]] = "pixel features failed"
                 embs[k] = np.zeros((0, EMB_DIM), np.float32)
         timing["pix"] = time.perf_counter() - t
+        log(memlog.line("pixel features"))
     dino = [None] * len(ids)
     if "dino" in bundle["blocks"]:
         from . import feats_dino
@@ -273,12 +274,14 @@ def run(test_dir: Path, bdir: Path, out_csv: Path, workers: int = 8, log=print, 
                 skipped[ids[k]] = "DINOv2 features failed"
                 embs[k] = np.zeros((0, EMB_DIM), np.float32)
         timing["dino"] = time.perf_counter() - t
+        log(memlog.line("DINOv2"))
     t = time.perf_counter()
     blocks = [video_feature_blocks(e, px, bundle, dn) if len(e) else {} for e, px, dn in zip(embs, pix, dino)]
     timing["clip_sem"] = time.perf_counter() - t
     t = time.perf_counter()
     probs = predict_probs(bundle, bdir, blocks, embs)
     timing["model"] = time.perf_counter() - t
+    log(memlog.line("the models"))
     cfg = core.Post(**bundle["post"])
     # probs holds one array per video in input order (empty for videos with no frames)
     assert len(probs) == len(embs)
