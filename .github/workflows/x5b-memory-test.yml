@@ -1,0 +1,109 @@
+# Memory and speed of X5b with the real DINOv2 network over 12,000 frames on x86-64 Linux. It lives on the branch x5b-memory-fix only.
+# One job on one runner, started by hand. A push only registers the workflow (GitHub cannot start one it has never seen); the job is then
+# skipped. The recordings are invented on the runner. No competition data, weights or features are uploaded.
+name: x5b-memory-test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [x5b-memory-fix]
+    paths: [.github/workflows/x5b-memory-test.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: x5b-memory-test
+  cancel-in-progress: false
+
+jobs:
+  memory:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Machine, commit and untouched files
+        run: |
+          test "$(uname -m)" = x86_64
+          uname -a; lscpu | grep -E "Model name|^CPU\(s\)|Thread|L3"; free -m; df -h / | tail -1
+          git log --oneline -3
+          git merge-base --is-ancestor 5b04395 HEAD
+          git diff --exit-code --stat 5b04395 HEAD -- models bundle_x3 bundle_x5b requirements.txt slacking
+          git diff --exit-code --stat fbdeed6 HEAD -- bundle_x3
+          sha256sum -c - <<'SUMS'
+          874311a7f764b055c419f49ec205c9b72e0d455b42441b6b23a8bc280bdc3f98  bundle_x5b/lgb_dino_0.txt
+          eca862f78cd3e5528564f8e28e102448dbab531342b991f3ca99076671882f5e  bundle_x5b/seq_dino_0.pt
+          3eb9887210c4e9e13e8e731870c82a06ca210046fcdd9b984e618cf969200ffb  bundle_x5b/seq_dino_1.pt
+          f2b872e4ea541b92562287561342a1634f59a0e7e27529bb13b22b070ff9ebb4  bundle_x5b/dino_pca.npy
+          d58bc3aaf555423dfd4175cd72f73d9e637288a7d5d23a24bd3e260645053fe0  bundle_x5b/dino_probe.npy
+          12bcf357348fe2d91d3f6357230745023fdaa2f116cf08e3a1e161d180d954fe  bundle_x5b/bundle.json
+          SUMS
+      - name: Install torch, timm and requirements.txt
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/venv/bin/pip" install -q --disable-pip-version-check torch==2.16.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+          "$RUNNER_TEMP/venv/bin/pip" install -q --disable-pip-version-check timm==1.0.32 -r requirements.txt
+          "$RUNNER_TEMP/venv/bin/pip" check
+      - name: DINOv2 weights, compared with the hash in the bundle
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from huggingface_hub import hf_hub_download
+          want = json.load(open("bundle_x5b/bundle.json"))["dino"]
+          b = open(hf_hub_download("timm/vit_small_patch14_dinov2.lvd142m", "model.safetensors"), "rb").read()
+          got = hashlib.sha256(b).hexdigest()
+          assert got == "04d27f3400d059fc0cfd7d17dd1909a75bf3ea8fb3eeb48b97cb99e57ee20081"
+          assert (len(b), got) == (want["bytes"], want["sha256"])
+          print("weights match the bundle:", got, len(b), "bytes")
+          PY
+      - name: Versions
+        run: |
+          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import os, platform, re, numpy, timm, torch
+          cpu = re.search(r"model name\s*:\s*(.+)", open("/proc/cpuinfo").read())[1]
+          ram = int(re.search(r"MemTotal:\s+(\d+)", open("/proc/meminfo").read())[1]) / 1024
+          print(f"{platform.machine()}, {os.cpu_count()} CPUs ({cpu}), {ram:.0f} MB RAM, {platform.freedesktop_os_release()['PRETTY_NAME']}, kernel {platform.release()}, "
+                f"Python {platform.python_version()}, torch {torch.__version__} ({torch.backends.cpu.get_cpu_capability()}), timm {timm.__version__}, numpy {numpy.__version__}\n")
+          assert not torch.cuda.is_available()
+          PY
+      - name: Invent the recordings
+        run: python scripts/x5b_memory_test.py make "$RUNNER_TEMP/test" "$RUNNER_TEMP/out" 12000
+      - name: Predict 12,000 frames in a memory-limited group without a network
+        run: |
+          cat > "$RUNNER_TEMP/boxed.sh" <<'SH'
+          #!/bin/bash
+          # Runs a command as this user, without a network, in its own control group with at most 12 GB and no swap.
+          group=(systemd-run --scope --quiet -p MemoryAccounting=yes -p MemoryMax=12G -p MemorySwapMax=0)
+          sudo "${group[@]}" true || { echo "::warning::no control group of its own, the container counters include the runner's processes"; group=(); }
+          exec sudo "${group[@]}" unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 PYTHONUNBUFFERED=1 SUMMARY="$GITHUB_STEP_SUMMARY" "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/boxed.sh"
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null  # so that every file the run reads is counted in its own group
+          "$RUNNER_TEMP/boxed.sh" python scripts/x5b_memory_test.py observe "$RUNNER_TEMP/test" "$RUNNER_TEMP/out"
+      - name: Some videos again, with replaced and with killed workers
+        run: |
+          "$RUNNER_TEMP/boxed.sh" python scripts/x5b_memory_test.py again "$RUNNER_TEMP/test" "$RUNNER_TEMP/out"
+      - name: The tests for memory and failures
+        run: |
+          "$RUNNER_TEMP/boxed.sh" python -m pytest -q -rs -p no:cacheprovider tests/test_failures.py tests/test_x5b_memory.py tests/tests_bt_box.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: x5b-memory-test
+          path: |
+            ${{ runner.temp }}/out/*.json
+            ${{ runner.temp }}/out/*.jsonl
+            ${{ runner.temp }}/out/*.log
+            ${{ runner.temp }}/out/batches/*.jsonl
+            ${{ runner.temp }}/out/predictions.csv
+          if-no-files-found: warn
+          retention-days: 90

@@ -335,3 +335,13 @@ Also made with the editor's Edit and Write tools. Hashes as above, before the co
 | 2026-12-25 21:20 | tests/test_failures.py | new: killed, leaking and starved processes, incomplete results, partial files | 792b393cf747 |
 | 2026-12-25 22:22 | docs/X5B_MEMORY.md | rewritten around the confirmed message, with the new measurements | 5793a88ad780 |
 | 2026-12-25 22:05 | docs/X5B_RELEASE.md | exit 3, and what Ship #3 did on the box | 638836334a95 |
+
+### Memory test on x86-64 Linux, 2026-12-26
+
+Also made with the editor's Edit and Write tools. Hashes before the commit that adds this section.
+
+| time (last change) | file | change | sha (first 12) |
+|---|---|---|---|
+| 2026-12-26 07:31 | scripts/x5b_memory_test.py | new: 12,000 invented frames through the real network, memory every second, checks of the output | c9675448044e |
+| 2026-12-26 06:55 | .github/workflows/x5b-memory-test.yml | new: runs that script once on a GitHub runner, started by hand | 866e49061ac9 |
+| 2026-12-26 07:31 | docs/X5B_MEMORY.md | the gap that is left when a worker is killed while it starts | fbc4a17bd25e |

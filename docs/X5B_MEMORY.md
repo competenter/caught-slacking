@@ -57,6 +57,10 @@ worker left the video without predictions and the run ended with exit 0, in X3 a
 * predictions.csv is written under another name, read back, compared and then renamed. It exists complete or not at all.
 * Exit codes: 0 complete, 2 unusable inputs or bundle, 3 any other failure. The log ends with how many videos were predicted.
 
+**One gap is left, found on 2026-12-26:** a worker that is killed while it starts makes the run wait forever instead of trying again or
+ending with exit 3. Its start data (178 KB) goes through a pipe that holds 64 KB, and it reads them only after its first imports: about one
+second, in which it holds up to 200 MB. A worker killed after that, while it loads the network or works, is handled.
+
 Unchanged: a defect in the input itself (embeddings of the wrong shape or with values that are not finite, a duration that is not a number)
 gives that one video no rows, a warning and exit 0. Weights, thresholds, features and batch size are untouched.
 
