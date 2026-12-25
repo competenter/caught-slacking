@@ -303,3 +303,18 @@ it were already in the workspace and are not logged here. The release notes are 
 | 2026-12-25 14:57 | bundle_x5b/lgb_dino_0.txt | final newline restored; now the tested file | 874311a7f764 |
 | 2026-12-25 14:57 | docs/X5B_RELEASE.md | release notes and library-version checks | 5a6ce0e33405 |
 | 2026-12-25 14:57 | README.md | what `python predict.py` runs | c5e8e517b728 |
+
+## X5b memory, branch `x5b-memory-fix` (2026-12-25)
+
+All of these were made with the editor's Edit and Write tools. The time is the file's last change. The hashes were taken before the commit
+that adds this section.
+
+| time (last change) | file | change | sha (first 12) |
+|---|---|---|---|
+| 2026-12-25 18:26 | bt/memlog.py | new: memory of the process, its children and the container, for the log | 18755b827c3f |
+| 2026-12-25 18:26 | bt/feats_dino.py | frames in batches of 16, worker processes replaced after 6,000 frames or above 1,500 MB, one retry for a killed worker | bf22f02ea3c5 |
+| 2026-12-25 18:26 | bt/box.py | a memory line in the log after each stage | be0d9bb98b45 |
+| 2026-12-25 18:32 | tests/test_x5b_memory.py | new: same bytes as the old function, replacement and retry of workers | fff334fbb232 |
+| 2026-12-25 18:39 | scripts/profile_memory.py | new: records the memory of a whole run on Linux | 092c9dd5f8bc |
+| 2026-12-25 19:14 | docs/X5B_MEMORY.md | new: measurements, open explanations, what is still missing | 5895babb82fb |
+| 2026-12-25 19:02 | docs/X5B_RELEASE.md | note on the result of Ship #3 | 8b8dab473a4c |

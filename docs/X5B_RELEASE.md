@@ -1,5 +1,8 @@
 # X5b: an experimental ship
 
+**2026-12-25: this release was shipped (Ship #3) and stopped for memory on the hidden videos. It has no score. See `docs/X5B_MEMORY.md`,
+which also replaces the run-time estimate below.**
+
 Prepared 2026-12-24 on top of `fbdeed6`, the commit that runs X3.
 
 X5b averages six models with equal weight. Three are the shipped X3 models, unchanged. The other three also read features from
