@@ -26,8 +26,8 @@ def out_of_memory(e: BaseException | None) -> bool:
     while e is not None:
         if isinstance(e, MemoryError) or isinstance(e, OSError) and e.errno in (errno.ENOMEM, errno.EMFILE, errno.ENFILE):
             return True
-        text = str(e).lower()
-        if isinstance(e, RuntimeError) and any(s in text for s in ("allocate memory", "out of memory", "not enough memory", "bad_alloc")):
+        text = str(e).lower()  # torch raises a RuntimeError, and Pillow an OSError without a number
+        if isinstance(e, (RuntimeError, OSError)) and any(s in text for s in ("allocate memory", "out of memory", "not enough memory", "bad_alloc")):
             return True
         e = e.__cause__ or e.__context__
     return False

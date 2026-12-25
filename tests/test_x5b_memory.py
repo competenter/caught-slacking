@@ -397,7 +397,9 @@ def test_the_log_itself_needs_no_growing_memory(linux):
 def test_running_out_of_memory_is_told_apart_from_a_bad_input():
     assert memlog.out_of_memory(MemoryError()) and memlog.out_of_memory(OSError(12, "Cannot allocate memory"))
     assert memlog.out_of_memory(RuntimeError("[enforce fail at alloc_cpu.cpp] DefaultCPUAllocator: can't allocate memory: you tried to"))
-    assert not any(map(memlog.out_of_memory, (OSError("cannot identify image file"), ValueError("bad"), FileNotFoundError(2, "no file"), None)))
+    from PIL import ImageFile
+    assert memlog.out_of_memory(OSError(f"{ImageFile.ERRORS[-9]} when reading image file"))
+    assert not any(map(memlog.out_of_memory, (OSError(f"{ImageFile.ERRORS[-2]} when reading image file"), OSError("cannot identify image file"), ValueError("bad"), FileNotFoundError(2, "no file"), None)))
     try:
         try:
             raise MemoryError
