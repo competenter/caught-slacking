@@ -11,12 +11,17 @@ Component probabilities are averaged with their "weight" (default 1; a component
 equally first), then post-processed per video.
 Videos with zero frames get no rows. The writer never emits a row the scorer would reject.
 
-Input handling. A problem confined to one video (unreadable or wrong-width embeddings, a duration that is not a
-positive number, a frame folder that cannot be processed) gives that video no rows and a logged warning; the
-other videos are unaffected. A single undecodable frame is replaced by its neighbour (see `feats_pix`). Problems
-that make every prediction meaningless (no videos.csv, no id/duration column, no embeddings.npz, an unusable
-bundle) raise `BoxInputError`: nothing is written, because predictions would have to be invented.
+Input handling. A defect in the input of one video (unreadable or wrong-width embeddings, a duration that is not a
+positive number) gives that video no rows and a logged warning; the other videos are unaffected. A single
+undecodable frame is replaced by its neighbour (see `feats_pix`). Problems that make every prediction meaningless
+(no videos.csv, no id/duration column, no embeddings.npz, an unusable bundle) raise `BoxInputError`: nothing is
+written, because predictions would have to be invented.
 `model="lgb"` runs the LightGBM component alone (no torch) from the same bundle.
+
+Failures while working (memory runs out, a worker process is killed, any error in a video whose input is usable) are
+not input defects. The video is tried once more in a new process; if that fails too, `PredictionError` ends the run.
+Exit codes: 0 complete, 2 unusable inputs or bundle, 3 any other failure. predictions.csv is written under another
+name, read back and compared, and only then renamed, so it exists complete or not at all.
 
 X5b (experimental): `bundle_x5b/` holds six equal members, the three of X3 (its files are referenced in ../bundle_x3) and three that
 also read DINOv2 features (`feats_dino`, block "dino"). It is the default when that folder exists; `--model x3` runs X3 as before and
@@ -29,8 +34,9 @@ import csv
 import json
 import logging
 import math
+import os
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, wait
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +49,10 @@ EMB_DIM = 512
 
 class BoxInputError(Exception):
     """The inputs or the model bundle are unusable as a whole; no predictions are written."""
+
+
+class PredictionError(Exception):
+    """A video with usable input got no complete prediction; no predictions are written."""
 
 
 def load_bundle(bdir: Path, model: str = "x3") -> dict:
@@ -75,13 +85,45 @@ def load_bundle(bdir: Path, model: str = "x3") -> dict:
 
 
 def _pix_job(args):
-    """Pixel features of one video, or None if its frame folder cannot be processed at all."""
+    """(pixel features of one video or None, reason)."""
     frame_dir, n = args
     try:
-        return feats_pix.video_features(Path(frame_dir), n)[0]
-    except Exception as e:  # noqa: BLE001
-        log.warning("pixel features failed for %s: %s: %s", frame_dir, type(e).__name__, e)
-        return None
+        return feats_pix.video_features(Path(frame_dir), n)[0], ""
+    except Exception as e:  # noqa: BLE001 - reported to the main process, which decides
+        return None, f"{type(e).__name__}: {e}"
+
+
+def _pixel_features(jobs: list[tuple[str, int]], workers: int, tick) -> list[np.ndarray]:
+    """Pixel features per (frame folder, rows). Videos that fail, or whose process is killed, are tried once more in new processes, half
+    as many. `tick(frames done)` is called at least once a second."""
+    out: list = [None] * len(jobs)
+    todo, why, done = range(len(jobs)), {}, 0
+    for count in (workers, max(1, workers // 2)):
+        why = {}
+        with ProcessPoolExecutor(count) as ex:
+            futures = []
+            for k in todo:
+                try:
+                    futures.append((k, ex.submit(_pix_job, jobs[k])))
+                except Exception as e:  # noqa: BLE001 - the pool is broken, or a process could not be started
+                    why[k] = f"{type(e).__name__}: {e}"
+            for k, f in futures:
+                while not wait([f], timeout=1).done:
+                    tick(done)
+                try:
+                    out[k], reason = f.result()
+                except Exception as e:  # noqa: BLE001 - a killed process breaks the pool and all its open jobs
+                    reason = f"{type(e).__name__}: {e}"
+                if reason:
+                    why[k] = reason
+                else:
+                    done += jobs[k][1]
+                tick(done)
+        if not why:
+            return out
+        todo, first = sorted(why), min(why)
+        log.warning("pixel features failed for %d videos, first %s: %s", len(why), jobs[first][0], why[first])
+    raise PredictionError(f"no pixel features for {len(why)} videos after a second try, first {jobs[first][0]}: {why[first]}")
 
 
 def video_feature_blocks(x: np.ndarray, pix: np.ndarray | None, bundle: dict, dino: np.ndarray | None = None) -> dict[str, np.ndarray]:
@@ -163,18 +205,51 @@ class _OneGrid(core.Grid):
             self.last[-1] = True
 
 
+def _publish(path: Path, write) -> None:
+    """`write(temporary path)`, then the final name in one step: a reader sees the whole file or none."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        write(tmp)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def write_predictions(path: Path, ids: list[str], durations: list[float], segs: list[list]) -> int:
-    rows = 0
-    with open(path, "w", newline="") as fh:
-        w = csv.writer(fh)
-        w.writerow(["id", "start", "end"])
-        for vid, dur, ss in zip(ids, durations, segs):
-            for s, e in ss:
-                s, e = round(float(s), 3), round(min(float(e), float(dur)), 3)
-                if math.isfinite(s) and math.isfinite(e) and s < e:
-                    w.writerow([vid, s, e])
-                    rows += 1
-    return rows
+    """Writes the intervals of every video once and returns how many. Raises PredictionError, and leaves `path` alone, if the ids are not
+    unique, a video has no result, or the file does not hold exactly what was meant to be written."""
+    if len(set(ids)) != len(ids):
+        raise PredictionError(f"video ids occur more than once: {sorted({i for i in ids if ids.count(i) > 1})[:5]}")
+    if not len(ids) == len(durations) == len(segs) or any(s is None for s in segs):
+        raise PredictionError(f"{len(ids)} videos, but results for {sum(s is not None for s in segs)}")
+    want = [["id", "start", "end"]]
+    for vid, dur, ss in zip(ids, durations, segs):
+        for s, e in ss:
+            s, e = round(float(s), 3), round(min(float(e), float(dur)), 3)
+            if math.isfinite(s) and math.isfinite(e) and s < e:
+                want.append([vid, s, e])
+
+    def write(tmp: Path) -> None:
+        with open(tmp, "w", newline="") as fh:
+            csv.writer(fh).writerows(want)
+            fh.flush()
+            os.fsync(fh.fileno())
+        with open(tmp, newline="") as fh:
+            got = list(csv.reader(fh))
+        if got != [[str(x) for x in row] for row in want]:
+            raise PredictionError(f"{path.name} was not written completely: {len(got)} of {len(want)} lines")
+    _publish(Path(path), write)
+    return len(want) - 1
+
+
+def check_complete(ids: list[str], rows: list[int], **parts: list) -> None:
+    """Every part (features or probabilities) must have one entry per video, with one line per second of that video."""
+    for name, part in parts.items():
+        if len(part) != len(ids):
+            raise PredictionError(f"{name}: {len(part)} entries for {len(ids)} videos")
+        bad = [i for i, n, x in zip(ids, rows, part) if n and (x is None or len(x) != n)]
+        if bad:
+            raise PredictionError(f"{name} missing or incomplete for {len(bad)} videos, first {bad[0]}")
 
 
 def _read_videos(test_dir: Path) -> list[dict]:
@@ -240,64 +315,74 @@ def run(test_dir: Path, bdir: Path, out_csv: Path, workers: int = 8, log=print, 
                 elif not np.isfinite(e).all():
                     why = "embeddings contain non-finite values"
             except Exception as ex:  # noqa: BLE001
+                if memlog.out_of_memory(ex):
+                    raise PredictionError(f"no memory left to read the embeddings of {i}") from ex
                 why = f"embeddings unreadable: {type(ex).__name__}"
             if why:
                 e = np.zeros((0, EMB_DIM), np.float32)
-        if why and why != "no embeddings":
+        if why == "no embeddings" and next((test_dir / "frames" / i).glob("*.jpg"), None) is None:
+            why = None  # a video without frames
+        if why:
             skipped[i] = why
             logging.getLogger("bt.box").warning("video %s gets no rows: %s", i, why)
         embs.append(e)
     timing = {"load": time.perf_counter() - t0}
+    lens = [len(e) for e in embs]
+    jobs = [(str(test_dir / "frames" / i), n) for i, n in zip(ids, lens)]
+    monitor = memlog.Monitor(log)
     pix = [None] * len(ids)
     if "pix" in bundle["blocks"]:
         t = time.perf_counter()
-        jobs = [(str(test_dir / "frames" / i), len(e)) for i, e in zip(ids, embs)]
-        with ProcessPoolExecutor(workers) as ex:
-            pix = list(ex.map(_pix_job, jobs, chunksize=4))
-        for k, (p, e) in enumerate(zip(pix, embs)):
-            if len(e) and p is None:
-                skipped[ids[k]] = "pixel features failed"
-                embs[k] = np.zeros((0, EMB_DIM), np.float32)
+        monitor.start("pixel features", sum(lens))
+        pix = _pixel_features(jobs, workers, monitor.tick)
+        monitor.end()
+        check_complete(ids, lens, pixel_features=pix)
         timing["pix"] = time.perf_counter() - t
-        log(memlog.line("pixel features"))
     dino = [None] * len(ids)
     if "dino" in bundle["blocks"]:
         from . import feats_dino
         t = time.perf_counter()
+        monitor.start("DINOv2", sum(lens))
         try:
-            dino = feats_dino.run([(str(test_dir / "frames" / i), len(e)) for i, e in zip(ids, embs)], bundle["_dino"], bundle["_probe"],
-                                  workers=max(1, workers // 2), threads=2 if workers > 1 else 1, say=log)
+            dino = feats_dino.run(jobs, bundle["_dino"], bundle["_probe"], workers=max(1, workers // 2), threads=2 if workers > 1 else 1,
+                                  say=log, tick=monitor.tick)
         except feats_dino.DinoError as e:
             raise BoxInputError(f"DINOv2 is unusable, X5b cannot run: {e}") from e
-        for k, (p, e) in enumerate(zip(dino, embs)):
-            if len(e) and p is None:
-                skipped[ids[k]] = "DINOv2 features failed"
-                embs[k] = np.zeros((0, EMB_DIM), np.float32)
+        except feats_dino.WorkerError as e:
+            raise PredictionError(f"DINOv2 features: {e}") from e
+        finally:
+            monitor.end()
+        check_complete(ids, lens, dino_features=dino)
         timing["dino"] = time.perf_counter() - t
-        log(memlog.line("DINOv2"))
-    t = time.perf_counter()
-    blocks = [video_feature_blocks(e, px, bundle, dn) if len(e) else {} for e, px, dn in zip(embs, pix, dino)]
-    timing["clip_sem"] = time.perf_counter() - t
-    t = time.perf_counter()
-    probs = predict_probs(bundle, bdir, blocks, embs)
-    timing["model"] = time.perf_counter() - t
-    log(memlog.line("the models"))
+    monitor.start("models")
+    with monitor.watching():
+        t = time.perf_counter()
+        blocks = [video_feature_blocks(e, px, bundle, dn) if len(e) else {} for e, px, dn in zip(embs, pix, dino)]
+        timing["clip_sem"] = time.perf_counter() - t
+        t = time.perf_counter()
+        probs = predict_probs(bundle, bdir, blocks, embs)
+        timing["model"] = time.perf_counter() - t
+    monitor.end()
     cfg = core.Post(**bundle["post"])
     # probs holds one array per video in input order (empty for videos with no frames)
-    assert len(probs) == len(embs)
-    segs = [post_one(p, d, cfg) if len(e) else [] for p, e, d in zip(probs, embs, durs)]
+    check_complete(ids, lens, probabilities=probs)
+    if not all(np.isfinite(p).all() for p in probs):
+        raise PredictionError("some probabilities are not finite")
+    segs = [post_one(p, d, cfg) if n else [] for p, n, d in zip(probs, lens, durs)]
     rows = write_predictions(out_csv, ids, durs, segs)
     timing["total"] = time.perf_counter() - t0
+    log(f"complete: {sum(n > 0 for n in lens)} of {len(ids)} videos predicted, {sum(map(bool, segs))} of them with intervals; "
+        f"{sum(not n for n in lens) - len(skipped)} without frames, {len(skipped)} with unusable input")
     log(f"model {model}: {len(ids)} videos, {rows} rows, {len(skipped)} skipped, timing {json.dumps({k: round(v, 1) for k, v in timing.items()})}")
     return {"rows": rows, "timing": timing, "segments": dict(zip(ids, segs)), "skipped": skipped}
 
 
 def main(argv: list[str] | None = None, root: Path | None = None) -> int:
     """Official layout: <root>/test/{videos.csv,embeddings.npz,frames/} -> <root>/predictions.csv.
-    Exit 0 on success, 2 for unusable inputs or bundle (nothing written)."""
+    Exit 0 when complete, 2 for unusable inputs or bundle, 3 for any other failure; nothing is written unless it is 0."""
     import argparse
-    import os
     import sys
+    import traceback
     root = Path(root) if root else Path(__file__).resolve().parent.parent
     ap = argparse.ArgumentParser(description="Scoring-box prediction with X5b, X3 or X3's LightGBM only.")
     ap.add_argument("--model", choices=("x5b", "x3", "lgb"), default="x5b" if (root / "bundle_x5b").is_dir() else "x3")
@@ -315,10 +400,16 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
     except BoxInputError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    except Exception as e:  # noqa: BLE001 - memory, a killed worker, a full disk, a bug: never a success
+        if not isinstance(e, PredictionError):
+            traceback.print_exc()
+        print(f"error: the predictions are not complete, nothing was written: {type(e).__name__}: {e}"
+              + (f" ({out} is from an earlier run)" if out.exists() else ""), file=sys.stderr)
+        return 3
     here = Path.cwd() / "predictions.csv"
     if a.out == str(root / "predictions.csv") and here.resolve() != out.resolve() and here.parent.is_dir():
         try:  # the organisers do not say where predictions.csv is read from: leave a copy in the working directory
-            here.write_bytes(out.read_bytes())
+            _publish(here, lambda tmp: tmp.write_bytes(out.read_bytes()))
         except OSError as e:
             print(f"warning: could not write {here}: {e}", file=sys.stderr)
     return 0

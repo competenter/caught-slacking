@@ -22,7 +22,7 @@ from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
-from queue import SimpleQueue
+from queue import Empty, SimpleQueue
 from threading import Thread
 
 import numpy as np
@@ -40,11 +40,16 @@ SD = np.array([.229, .224, .225], np.float32) * 255
 THR, WIN = (0.1, 0.3), (5, 15, 45)
 YY, XX = (g.ravel().astype(np.float32) for g in np.mgrid[0:GH, 0:GW])
 BATCH = 16
-FRAMES_PER_PROCESS, MAX_WORKER_MB = 6000, 1500  # when to replace a worker process; a healthy one holds about 600 MB
+RETRY_PAUSE = 2.0  # seconds before a failed video is tried again
+MAX_GROWTH_MB = 500  # a worker process is replaced once it holds this much more than after its first video; a healthy one varies by about 150
 
 
 class DinoError(Exception):
     """The network cannot be used at all: weights missing, or not the ones the models were trained with."""
+
+
+class WorkerError(Exception):
+    """A video could not be processed, also not in a second, new process. Predictions without it would be incomplete."""
 
 
 # ----------------------------------------------------------------------------------------------- network
@@ -63,6 +68,8 @@ def load_net():
         try:
             return timm.create_model(MODEL, pretrained_cfg_overlay=dict(file=path), **kw).eval()
         except Exception as e:  # noqa: BLE001
+            if memlog.out_of_memory(e):
+                raise
             log.warning("loading %s failed, trying the usual call: %s: %s", path, type(e).__name__, e)
     try:
         return timm.create_model(MODEL, **kw).eval()
@@ -116,6 +123,8 @@ def _batches(frame_dir: Path, n: int, idx: list):
                     ims.append(resize(im))
                 prev, runs = b, runs + 1
         except Exception as e:  # noqa: BLE001 - a bad frame, not a bad run
+            if memlog.out_of_memory(e):  # the frame may be fine
+                raise
             log.warning("unreadable frame %s: %s: %s", f, type(e).__name__, e)
         idx.append(max(runs - 1, 0))
         if len(ims) == BATCH:
@@ -237,14 +246,15 @@ def _init(threads: int, pca, expected):
         _W["net"] = load_net()
         check_probe(_W["net"], expected)
     except Exception as e:  # noqa: BLE001 - an exception here would only surface as a broken pool, without the reason
-        _W["error"] = f"{type(e).__name__}: {e}"
+        # "network: " means that a new process would fail in the same way
+        _W["error"] = ("" if memlog.out_of_memory(e) else "network: ") + f"{type(e).__name__}: {e}"
 
 
 def _job(args):
     """(position, features or None, reason, memory of this process in MB). A failure of one video is reported, not raised."""
     k, frame_dir, n = args
     if "error" in _W:
-        return k, None, "network: " + _W["error"], memlog.current()
+        return k, None, _W["error"], memlog.current()
     try:
         t = video_tokens(_W["net"], frame_dir, n)
         if t is None:  # like an all-zero pixel table: the other inputs still count, these are missing
@@ -256,9 +266,12 @@ def _job(args):
 
 
 def _lane(todo: deque, results: SimpleQueue, initargs: tuple) -> None:
-    """Works through `todo` with one worker process at a time. The process is replaced after FRAMES_PER_PROCESS frames, or as soon as it
-    holds more than MAX_WORKER_MB, so nothing that builds up inside it can last. Puts results, then None; an exception ends the run."""
-    ex, used = None, 0
+    """Works through `todo` with one worker process at a time and puts (position, features, memory, replaced or not) for each video, then
+    None. An exception instead of a result ends the run.
+
+    A process is replaced when it has grown by MAX_GROWTH_MB since its first video, so nothing that builds up inside it can last, and a
+    healthy one stays however large it is. A video that fails for any reason, including a killed process, is tried once more in a new one."""
+    ex, fresh = None, None
     try:
         while True:
             try:
@@ -266,20 +279,30 @@ def _lane(todo: deque, results: SimpleQueue, initargs: tuple) -> None:
             except IndexError:
                 return
             for last_try in (False, True):
-                if ex is None:
-                    ex, used = ProcessPoolExecutor(1, mp_context=mp.get_context("spawn"), initializer=_init, initargs=initargs), 0
                 try:
-                    result = ex.submit(_job, job).result()
+                    if ex is None:
+                        fresh = None
+                        ex = ProcessPoolExecutor(1, mp_context=mp.get_context("spawn"), initializer=_init, initargs=initargs)
+                    _, X, why, mb = ex.submit(_job, job).result()
+                except BrokenProcessPool:
+                    why = "the worker process died"  # killed from outside, most likely for memory
+                except (OSError, MemoryError, RuntimeError) as e:
+                    why = f"the worker process could not be used: {type(e).__name__}: {e}"
+                if not why:
                     break
-                except BrokenProcessPool as e:  # killed from outside, most likely for memory: once more in a new process
+                if ex is not None:
                     ex.shutdown()
                     ex = None
-                    if last_try:
-                        raise DinoError(f"the worker process died twice on {job[1]}") from e
-                    log.warning("the worker process died on %s, trying it again in a new one", job[1])
-            results.put(result)
-            used += job[2]
-            if used >= FRAMES_PER_PROCESS or result[3] > MAX_WORKER_MB:
+                if why.startswith("network: "):
+                    raise DinoError(why[9:])
+                if last_try:
+                    raise WorkerError(f"{job[1]} failed twice, last: {why}")
+                log.warning("%s failed, trying it again in a new process: %s", job[1], why)
+                time.sleep(RETRY_PAUSE)
+            fresh = mb if fresh is None else fresh
+            grown = mb - fresh > MAX_GROWTH_MB
+            results.put((job[0], X, mb, grown))
+            if grown:
                 ex.shutdown()
                 ex = None
     except Exception as e:  # noqa: BLE001 - raised again by run()
@@ -290,35 +313,42 @@ def _lane(todo: deque, results: SimpleQueue, initargs: tuple) -> None:
         results.put(None)
 
 
-def run(jobs: list[tuple[str, int]], pca, expected: np.ndarray, workers: int, threads: int = 1, say=log.info) -> list:
-    """Features per (frame folder, rows), None where a video failed. Raises DinoError if the network itself is unusable."""
+def run(jobs: list[tuple[str, int]], pca, expected: np.ndarray, workers: int, threads: int = 1, say=log.info, tick=lambda done: None) -> list:
+    """Features per (frame folder, rows); None only for a video without rows. Raises DinoError if the network itself is unusable, and
+    WorkerError if a video stays without features. `tick(frames done)` is called at least once a second."""
     out: list = [None] * len(jobs)
     todo = deque(sorted(((k, d, n) for k, (d, n) in enumerate(jobs) if n), key=lambda j: -j[2]))  # longest first: workers finish together
     total, done, t0, shown = sum(j[2] for j in todo), 0, time.perf_counter(), 0.0
-    results, error, largest = SimpleQueue(), None, 0.0
+    results, error, largest, replaced = SimpleQueue(), None, 0.0, 0
     lanes = min(workers, len(todo))
     for _ in range(lanes):
         Thread(target=_lane, args=(todo, results, (threads, pca, expected)), daemon=True).start()
     while lanes:
-        r = results.get()
+        try:
+            r = results.get(timeout=1)
+        except Empty:
+            tick(done)
+            continue
         if r is None:
             lanes -= 1
             continue
-        if not isinstance(r, Exception) and r[2].startswith("network: "):
-            r = DinoError(r[2][9:])
+        if not isinstance(r, Exception):
+            k, X, mb, grown = r
+            if out[k] is not None or len(X) != jobs[k][1]:
+                r = WorkerError(f"{jobs[k][0]}: {'a second result' if out[k] is not None else f'{len(X)} rows'} for {jobs[k][1]} rows")
         if isinstance(r, Exception):
             error = error or r
             todo.clear()  # the lanes finish the video they are on and stop
             continue
-        k, X, why, mb = r
-        if why:
-            log.warning("DINOv2 features failed for %s: %s", jobs[k][0], why)
-        out[k], done, largest = X, done + jobs[k][1], max(largest, mb)
+        out[k], done, largest, replaced = X, done + jobs[k][1], max(largest, mb), replaced + grown
+        tick(done)
         t = time.perf_counter() - t0
         if t - shown > 30 or done == total:
             say(f"DINOv2: {done}/{total} frames, {t:.0f} s, {done / t:.0f} frames/s, about {(total - done) * t / done / 60:.0f} min left, "
-                f"largest worker {largest:.0f} MB")
+                f"largest worker {largest:.0f} MB, {replaced} replaced")
             shown = t
     if error:
         raise error
+    if missing := [d for (d, n), x in zip(jobs, out) if n and x is None]:
+        raise WorkerError(f"{len(missing)} videos without features, first {missing[0]}")
     return out
