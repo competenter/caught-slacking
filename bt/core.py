@@ -263,4 +263,3 @@ def mask_to_segments(keep: np.ndarray, duration: float) -> list[tuple[float, flo
         else:
             i += 1
     return segs
-"]]]"
