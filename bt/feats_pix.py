@@ -22,6 +22,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from . import memlog
+
 log = logging.getLogger("bt.feats_pix")
 
 BW, BH = 16, 9
@@ -41,6 +43,8 @@ def _try_load(f: Path):
     try:
         return _load(f)
     except Exception as e:  # noqa: BLE001 - any decoder failure is a bad frame, not a bad run
+        if memlog.out_of_memory(e):  # the frame may be fine
+            raise
         log.warning("unreadable frame %s: %s: %s", f, type(e).__name__, e)
         return None
 
