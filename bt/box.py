@@ -24,7 +24,7 @@ Exit codes: 0 complete, 2 unusable inputs or bundle, 3 any other failure. predic
 name, read back and compared, and only then renamed, so it exists complete or not at all.
 
 X5b (experimental): `bundle_x5b/` holds six equal members, the three of X3 (its files are referenced in ../bundle_x3) and three that
-also read DINOv2 features (`feats_dino`, block "dino"). It is the default for this ship; `--model x3` runs X3. X5b never falls back
+also read DINOv2 features (`feats_dino`, block "dino"). It runs only with `--model x5b`; the default is X3. X5b never falls back
 to X3 by itself: if its bundle is missing or DINOv2 cannot be used, nothing is written.
 """
 
@@ -394,8 +394,8 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
     import sys
     import traceback
     root = Path(root) if root else Path(__file__).resolve().parent.parent
-    ap = argparse.ArgumentParser(description="Scoring-box prediction with X5b (default), X3 or X3's LightGBM only.")
-    ap.add_argument("--model", choices=("x5b", "x3", "lgb"), default="x5b")  # never chosen by which folders exist
+    ap = argparse.ArgumentParser(description="Scoring-box prediction with X3 (default), X5b or X3's LightGBM only.")
+    ap.add_argument("--model", choices=("x5b", "x3", "lgb"), default="x3")  # never chosen by which folders exist
     ap.add_argument("--test-dir", default=str(root / "test"))
     ap.add_argument("--bundle", default=None, help="default: bundle_x5b/ for x5b, else bundle_x3/")
     ap.add_argument("--out", default=str(root / "predictions.csv"))
