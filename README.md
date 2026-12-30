@@ -5,6 +5,40 @@ predicts the intervals (pairs of video seconds) in which they are not working on
 an entry for the Hack Club Haggle "Caught Slacking" round, scored by the pooled, duration-weighted F1 of
 overlapping seconds across all videos, on people who are not in the training data.
 
+## Submitted model: E220
+
+`python predict.py`, with no arguments, runs **E220**. It reads `test/videos.csv`, `test/embeddings.npz` and
+`test/frames/<id>/*.jpg` beside `predict.py` and writes `predictions.csv` (columns `id,start,end`, in seconds) there,
+with a copy in the working directory. Exit 0 means complete, 2 unusable inputs or model files, 3 any other failure;
+nothing is written unless it is 0.
+
+```bash
+python predict.py                        # E220
+python predict.py --model x3             # X3, the fallback (write it with a space, not --model=x3)
+python predict.py --box --workers 4      # E220 with fewer processes (--workers cannot be the first option)
+```
+
+E220 averages two members on X3's inputs, per second: LightGBM trees trained with per-person and per-video strictness
+offsets (`bundle_mr/me.txt`) and a mixed-effects temporal network (`ri.pt`). Each is first given the value
+distribution of a plain reference model (`reg1.txt`, `ema.pt`). Post-processing is X3's, unchanged. The code is
+`mr.py`; everything else is `bt/box.py`. The bundle was trained on 359 participants (no lockbox participant); its
+training script is not part of this repository.
+
+**E220 is not shown to be better than X3.** On held-out people, F1 averaged over cut-offs 0.25 to 0.45 was 0.6355
+against X3's 0.6303, and 0.6324 against 0.6300 on a second set of splits. Both 95% intervals of the difference
+include zero.
+
+* The run log prints `model x3` for E220 too: `bt/box.py` knows only the names x3, x5b and lgb, and E220 reuses its x3
+  path with another bundle and prediction function. The line `candidate E220 (mr.py, bundle_mr)` identifies it.
+* There is no automatic fallback. If an E220 file is missing, nothing is written; X3 runs only when asked for.
+* 1,555 videos (96,085 frames) took 60 to 80 s on an 11-core Apple Silicon Mac, with about 1 GB resident in the main
+  process. It has not been timed on the scoring box.
+* With the pinned requirements and torch 2.16.0, a 20-video set gave identical output on macOS arm64 and Linux arm64.
+  E220 has not been run on x86-64.
+
+The sections from "What it predicts" to "Validation and results", and "Performance" and "Limitations", describe the
+earlier video-file model in `models/`, not E220.
+
 ![Out-of-fold predictions on three held-out videos](docs/img/timeline_examples.png)
 
 *Out-of-fold predictions on three held-out videos, chosen by per-video F1 (good, typical, poor): the
@@ -18,7 +52,7 @@ For every 0.5 s step of a video, the probability that the person is unfocused. P
 probability curve into sorted, clipped, non-overlapping `[start, end]` intervals in seconds. Predicting
 nothing is allowed and is the right answer for a fully focused video.
 
-## How it works
+## How the earlier video-file model works
 
 1. **Decode once** (`slacking/decode.py`). PyAV decodes each video into per-step thumbnails and
    frame-change statistics measured at the native frame rate, including fine 480x270 statistics so typing
@@ -93,7 +127,7 @@ the run; "torch, open_clip, timm and their weights are installed"; anything else
 ("installed with internet first, 5 minutes max"). It does **not** state the Python version, operating system, CPU
 architecture or the torch version.
 
-The X3 model's sequence component (`bundle_x3/seq_*.pt`) needs torch for CPU inference. The box provides it, so
+E220's networks (`bundle_mr/*.pt`) and X3's sequence component (`bundle_x3/seq_*.pt`) need torch for CPU inference. The box provides it, so
 `torch` is deliberately **not** in `requirements.txt`: on Linux the PyPI wheel of torch 2.16.0 is about 0.5 GB
 and depends on a CUDA 13 stack (several GB more), which is pointless without a GPU, unlikely to finish inside the
 5-minute window, and could replace the box's own torch. The LightGBM component (`--model lgb`) does not import torch.
@@ -108,10 +142,10 @@ inconsistent with the manifest, untracked, ignored, or different from the commit
 
 ## Predict
 
-On the scoring box, `python predict.py` with no arguments reads `test/` and writes `predictions.csv`. This runs
-**X3**, the retained model. `python predict.py --model x5b` runs the experimental X5b six-model average that needs
+On the scoring box, `python predict.py` with no arguments runs **E220** (see "Submitted model" above);
+`--model x3` runs X3. `python predict.py --model x5b` runs the experimental X5b six-model average that needs
 torch, timm and the DINOv2 weights the box provides. X5b has not been shown to be better than X3, and its run time
-on the box is unknown: read `docs/X5B_RELEASE.md`. The rest of this README describes the earlier video-file model
+on the box is unknown: read `docs/X5B_RELEASE.md`. The rest of this section describes the earlier video-file model
 in `models/`, which the two commands below still run.
 
 ```bash
@@ -175,11 +209,12 @@ than two hours.
 ## Tests
 
 ```bash
-pytest          # 239 tests, about 1 minute, no competition data needed
+pytest          # 285 tests, 2 to 3 minutes, no competition data needed
 ```
 
-On GitHub Actions the suite takes about 1 minute on Ubuntu and 2 minutes on macOS. One test is skipped
-without `train.json`, and one more when run as root (it checks a read-only folder).
+GitHub Actions installs no torch, so the tests that need it, including E220's and X3's full runs, are skipped there.
+Tests also skip without `train.json`, timm or the training feature files, and one when run as root (it checks a
+read-only folder).
 
 They cover the official metric, decoding, feature alignment and ordering, bundle loading and
 compatibility checks, hostile inputs (missing, empty, corrupt and videoless files, very short videos),
@@ -208,7 +243,9 @@ exit codes, and a checksum manifest that pins the shipped model files.
 ## Repository layout
 
 ```text
-predict.py          command-line adapter (provisional interface)
+predict.py          entry point: E220 by default, X3 with --model x3, video files as arguments
+mr.py, bundle_mr/   E220's prediction step and model files
+bt/, bundle_x3/     the scoring-box pipeline and X3 (bundle_x5b/: experimental X5b)
 slacking/           decode, features, model, post-processing, inference, metric
 models/             shipped five-seed bundle and MANIFEST.sha256 (checksums)
 scripts/            training, evaluation, profiling, setup and figure scripts
