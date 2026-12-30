@@ -5,8 +5,8 @@ OFFICIAL SCORING-BOX MODE (no arguments, or --box):
 
   python predict.py [--box] [--model x3|lgb] [--workers N]
 
-  Reads test/videos.csv, test/embeddings.npz and test/frames/<id>/*.jpg beside this file, runs the X3 model from
-  bundle_x3/ (or, with --model lgb, its LightGBM component alone) and writes predictions.csv (columns id,start,end;
+  Reads test/videos.csv, test/embeddings.npz and test/frames/<id>/*.jpg beside this file, runs the E220 candidate
+  (mr.py with bundle_mr/; --model x3 runs X3 from bundle_x3/, --model lgb its LightGBM component alone) and writes predictions.csv (columns id,start,end;
   times in seconds) beside this file, and also into the working directory when that is a different directory (the
   organisers do not say where it is read from). Implementation: bt/box.py.  Exit 0, or 2 with nothing written when
   the inputs or the bundle are unusable.
@@ -323,7 +323,13 @@ def main(argv: list[str] | None = None) -> int:
     args_in = sys.argv[1:] if argv is None else list(argv)
     if not args_in or args_in[0] in ("--box", "--model", "--test-dir", "--bundle", "--out"):
         from bt import box  # imported only here, so the legacy video path never needs it
-        return box.main(args_in[1:] if args_in and args_in[0] == "--box" else args_in, root=ROOT)
+        rest = args_in[1:] if args_in and args_in[0] == "--box" else args_in
+        if not any(a.split("=")[0] in ("--model", "--bundle") for a in rest):  # default: E220, no fallback to X3
+            import mr
+            box.predict_probs = mr.predict_probs
+            print("candidate E220 (mr.py, bundle_mr)", file=sys.stderr)  # bt.box itself logs this run as x3
+            rest = ["--model", "x3", "--bundle", str(ROOT / "bundle_mr"), *rest]
+        return box.main(rest, root=ROOT)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("inputs", nargs="+", help="VIDEO, or INPUT.json OUTPUT.json with --batch")
     ap.add_argument("--batch", action="store_true")
