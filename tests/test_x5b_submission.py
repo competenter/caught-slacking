@@ -73,16 +73,14 @@ def test_x5b_runs_when_asked_for_and_handles_odd_videos(site, net):
     _rows(s, vids)
 
 
-def test_x3_is_the_default_with_or_without_the_x5b_folder(site):
+def test_x3_runs_with_or_without_the_x5b_folder(site):
     s, vids = site
     a = _predict(s, "--model", "x3")
     assert a.returncode == 0 and "model x3:" in a.stderr
     want = (s / "predictions.csv").read_bytes()
-    c = _predict(s)
-    assert c.returncode == 0 and "model x3:" in c.stderr and (s / "predictions.csv").read_bytes() == want
     (s / "bundle_x5b").rename(s / "off")
     try:
-        b = _predict(s)
+        b = _predict(s, "--model", "x3")
     finally:
         (s / "off").rename(s / "bundle_x5b")
     assert b.returncode == 0 and "model x3:" in b.stderr and (s / "predictions.csv").read_bytes() == want

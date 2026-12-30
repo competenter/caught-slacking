@@ -1,4 +1,4 @@
-"""The submission as the scoring box would run it: `python predict.py` with no arguments next to test/ and the
+"""The X3 fallback as the scoring box would run it: `python predict.py --model x3` next to test/ and the
 committed bundle_x3/. Uses synthetic frames and embeddings only (no competition data). Local simulation, not a
 verification on the real box."""
 
@@ -63,17 +63,17 @@ def _check_csv(path, vids):
 
 
 @pytest.mark.parametrize("model", ["lgb", "x3"])
-def test_predict_py_without_arguments_writes_a_valid_csv(tmp_path, model):
+def test_predict_py_x3_and_lgb_write_a_valid_csv(tmp_path, model):
     if model == "x3":
         pytest.importorskip("torch")
     vids = {"v1": 70, "v2": 45, "v3": 90}
     site = _site(tmp_path, vids)
-    r = _run(site, *([] if model == "x3" else ["--model", "lgb"]), cwd=tmp_path)
+    r = _run(site, "--model", model, cwd=tmp_path)
     assert r.returncode == 0, r.stderr
     rows = _check_csv(site / "predictions.csv", vids)
     first = (site / "predictions.csv").read_bytes()
     assert (tmp_path / "predictions.csv").read_bytes() == first          # copy in the working directory
-    assert _run(site, *([] if model == "x3" else ["--model", "lgb"]), cwd=tmp_path).returncode == 0
+    assert _run(site, "--model", model, cwd=tmp_path).returncode == 0
     assert (site / "predictions.csv").read_bytes() == first              # deterministic
     assert len(rows) >= 1
 
