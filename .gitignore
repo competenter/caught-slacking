@@ -14,6 +14,7 @@ data/*
 *.npz
 # the X3 submission bundle must be committed (its PCA matrix is an .npz)
 !bundle_x3/*.npz
+!bundle_mr/*.npz
 *.parquet
 
 # Experiment outputs: the ledger, configs, metrics and importances are committed;
